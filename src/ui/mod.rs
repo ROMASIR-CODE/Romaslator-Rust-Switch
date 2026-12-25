@@ -55,6 +55,15 @@ impl LibraryFilter {
     }
 }
 
+pub const OPTION_TABS: [AppTab; 6] = [
+    AppTab::AdvancedGraphics,
+    AppTab::Appearance,
+    AppTab::ModStore,
+    AppTab::System,
+    AppTab::Import,
+    AppTab::Logs,
+];
+
 impl AppTab {
     pub fn label(self) -> &'static str {
         match self {
@@ -66,6 +75,10 @@ impl AppTab {
             Self::Import => "Importar perfil",
             Self::Logs => "Registros y sesión",
         }
+    }
+
+    pub fn option_index(self) -> Option<usize> {
+        OPTION_TABS.iter().position(|t| *t == self)
     }
 }
 
@@ -301,6 +314,72 @@ impl RomaslatorApp {
         ui.label(egui::RichText::new(title).size(15.0).color(p.menu_accent.color()).strong());
         ui.separator();
     }
+
+    /// Exit the current modal or options section, one level at a time.
+    pub fn go_back(&mut self) {
+        if self.show_report_editor {
+            self.show_report_editor = false;
+            return;
+        }
+        if self.show_import_wizard {
+            self.show_import_wizard = false;
+            return;
+        }
+        if self.tab != AppTab::Library {
+            self.tab = AppTab::Library;
+        }
+    }
+
+    /// Cycle the available options sections with wrapping arrows.
+    pub fn cycle_option(&mut self, delta: isize) {
+        let Some(idx) = self.tab.option_index() else { return };
+        let n = OPTION_TABS.len() as isize;
+        let next = (idx as isize + delta).rem_euclid(n) as usize;
+        self.tab = OPTION_TABS[next];
+        self.status_message = format!("Sección: {}", self.tab.label());
+    }
+
+    /// Shared arrow strip shown above every options view.
+    pub fn draw_options_nav(&mut self, ui: &mut egui::Ui) {
+        if self.tab == AppTab::Library {
+            return;
+        }
+        let p = self.active_palette().clone();
+        let idx = self.tab.option_index().unwrap_or(0);
+        egui::Frame::default()
+            .fill(p.panel_bg.alpha(232))
+            .stroke(egui::Stroke::new(1.0, p.border.alpha(190)))
+            .corner_radius(egui::CornerRadius::same(8))
+            .inner_margin(egui::Margin::symmetric(10, 6))
+            .show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    if ui.button("◀").on_hover_text("Sección anterior (Alt+←)").clicked() {
+                        self.cycle_option(-1);
+                    }
+                    if ui.button("▶").on_hover_text("Sección siguiente (Alt+→)").clicked() {
+                        self.cycle_option(1);
+                    }
+                    ui.add_space(4.0);
+                    ui.label(
+                        egui::RichText::new(format!(
+                            "{}  ·  {}/{}",
+                            self.tab.label(),
+                            idx + 1,
+                            OPTION_TABS.len()
+                        ))
+                        .color(p.menu_accent.color())
+                        .strong(),
+                    );
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if ui.button("← Salir a la biblioteca").on_hover_text("Salir de opciones (Esc)").clicked() {
+                            self.go_back();
+                        }
+                        ui.label(egui::RichText::new("Esc = volver · Alt+←/→ = cambiar sección").small().color(p.muted_text.color()));
+                    });
+                });
+            });
+        ui.add_space(8.0);
+    }
 }
 
 impl eframe::App for RomaslatorApp {
@@ -340,6 +419,23 @@ impl eframe::App for RomaslatorApp {
                 }
             }
         }
+
+        let (esc, prev, next) = ctx.input(|i| {
+            (
+                i.key_pressed(egui::Key::Escape),
+                i.modifiers.alt && i.key_pressed(egui::Key::ArrowLeft),
+                i.modifiers.alt && i.key_pressed(egui::Key::ArrowRight),
+            )
+        });
+        if esc {
+            self.go_back();
+        }
+        if prev {
+            self.cycle_option(-1);
+        }
+        if next {
+            self.cycle_option(1);
+        }
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
@@ -356,6 +452,7 @@ impl eframe::App for RomaslatorApp {
 
         egui::CentralPanel::no_frame().show(ui, |ui| {
             self.draw_sidebar(ui);
+            self.draw_options_nav(ui);
             match self.tab {
                 AppTab::Library => self.draw_library(ui),
                 AppTab::AdvancedGraphics => self.draw_advanced_graphics(ui),

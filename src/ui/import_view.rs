@@ -127,6 +127,13 @@ impl RomaslatorApp {
                     .inner_margin(egui::Margin::same(16)),
             )
             .show(ctx, |ui| {
+                ui.horizontal(|ui| {
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if ui.button("← Cerrar").on_hover_text("Salir del asistente (Esc)").clicked() {
+                            self.show_import_wizard = false;
+                        }
+                    });
+                });
                 ui.label(egui::RichText::new("Bienvenido a Romaslator").size(18.0).color(p.glow.color()).strong());
                 ui.label("Elige cómo integrar tu perfil existente de Lichii u otro emulador.");
                 if let Some(inter) = self.import_state.interrupted.clone() {

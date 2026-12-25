@@ -112,6 +112,13 @@ impl RomaslatorApp {
                     .inner_margin(egui::Margin::same(16)),
             )
             .show(ctx, |ui| {
+                ui.horizontal(|ui| {
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if ui.button("← Cerrar").on_hover_text("Salir del informe (Esc)").clicked() {
+                            self.show_report_editor = false;
+                        }
+                    });
+                });
                 if let Some(session) = self.session.as_ref() {
                     let report = session.compatibility_report();
                     ui.label(format!("{} [{}] · {}", report.title, report.title_id, report.status.label()));
