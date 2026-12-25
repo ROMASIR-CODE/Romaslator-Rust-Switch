@@ -1,5 +1,5 @@
-//! Emulator profile detection and import wizard (Keep Old Data / Move / Link /
-//! Start fresh), matching the Lichii %APPDATA% profile migration flow.
+//! Profile detection, import wizard (Keep Old Data / Move / Link / Start fresh)
+//! and one-time migration of existing save data into Romaslator's own profile.
 
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
@@ -109,8 +109,8 @@ pub struct DetectedProfile {
     pub has_portable_user: bool,
 }
 
-/// Locate an existing Lichii profile directory (case-insensitive on Windows).
-pub fn lichii_profile_dir() -> Option<PathBuf> {
+/// Locate a legacy third-party profile directory for one-time save migration.
+fn legacy_profile_dir() -> Option<PathBuf> {
     let mut candidates = Vec::new();
     if let Some(appdata) = std::env::var_os("APPDATA").map(PathBuf::from) {
         candidates.push(appdata.join("Lichii"));
@@ -122,97 +122,41 @@ pub fn lichii_profile_dir() -> Option<PathBuf> {
     }
     candidates.into_iter().find(|p| {
         p.is_dir()
-            && ["config", "saves", "mis_saves", "sdmc", "nand", "load", "keys", "cache", "artwork"]
+            && ["saves", "mis_saves", "backup_saves_manual", "nand", "load", "amiibo", "keys"]
                 .iter()
                 .any(|d| p.join(d).is_dir())
     })
 }
 
-/// Read the absolute game directories configured in Lichii's `qt-config.ini`.
-/// Special Lichii virtual roots (SDMC, UserNAND, SysNAND) are skipped.
-pub fn read_lichii_game_dirs(profile_root: &Path) -> Vec<PathBuf> {
-    let text = std::fs::read_to_string(profile_root.join("config").join("qt-config.ini")).unwrap_or_default();
-    let mut out = Vec::new();
-    for line in text.lines() {
-        let Some((key, value)) = line.split_once('=') else { continue };
-        if !(key.starts_with("Paths\\gamedirs\\") || key.starts_with("Paths/gamedirs/"))
-            || !key.to_ascii_lowercase().ends_with("\\path")
-        {
-            continue;
-        }
-        let value = value.trim();
-        let lower = value.to_ascii_lowercase();
-        if lower.is_empty()
-            || lower == "sdmc"
-            || lower == "usernand"
-            || lower == "sysnand"
-            || lower.starts_with("sdmc\\")
-            || lower.starts_with("sdmc/")
-        {
-            continue;
-        }
-        let path = PathBuf::from(value);
-        if path.is_absolute() && path.is_dir() && !out.contains(&path) {
-            out.push(path);
-        }
-    }
-    out
-}
-
-/// Append Lichii's configured game directories to the library roots.
-pub fn merge_lichii_game_dirs(cfg: &mut crate::config::AppConfig) -> usize {
-    let Some(root) = lichii_profile_dir() else { return 0 };
-    let mut added = 0;
-    for dir in read_lichii_game_dirs(&root) {
-        if !cfg.library_roots.contains(&dir) {
-            cfg.library_roots.push(dir);
-            added += 1;
-        }
-    }
-    added
-}
-
-/// On a first launch with no saved Romaslator config, adopt the existing Lichii
-/// profile into the Romaslator profile root and pick up its game directories.
-/// Later launches never recopy because the completion is recorded in history.
-pub fn auto_adopt_lichii(cfg: &mut crate::config::AppConfig) -> Option<ImportRecord> {
+/// One-time migration of existing saves / NAND / load / icons / artwork into
+/// Romaslator's own profile. Configuration, game directories and the foreign
+/// profile are never read by the running application afterwards.
+pub fn migrate_legacy_data_once() -> usize {
     let root = crate::config::config_dir();
-    let added = merge_lichii_game_dirs(cfg);
-    let state = ImportState::load();
-    let already_imported = state
-        .history
-        .iter()
-        .any(|r| r.profile_id == "lichii" && r.destination == root);
-    if root.join("import_dismissed").exists()
-        || crate::config::AppConfig::config_file().is_file()
-        || already_imported
-    {
-        if added > 0 {
-            let _ = cfg.save();
+    let marker = root.join("legacy_data_migrated");
+    if marker.exists() {
+        return 0;
+    }
+    let mut copied = 0;
+    if let Some(src) = legacy_profile_dir() {
+        if src != root {
+            for sub in [
+                "mis_saves", "backup_saves_manual", "saves", "sdmc", "nand", "load", "dump",
+                "amiibo", "icons", "artwork", "keys",
+            ] {
+                let from = src.join(sub);
+                let to = root.join(sub);
+                if !from.is_dir() || to.exists() {
+                    continue;
+                }
+                if let Ok((files, _)) = copy_tree(&from, &to, 200_000, 32 * 1024 * 1024 * 1024) {
+                    copied += files;
+                }
+            }
         }
-        return None;
     }
-    let src = lichii_profile_dir()?;
-    if src == root {
-        return None;
-    }
-    let stats = dir_stats(&src, 50_000);
-    let profile = DetectedProfile {
-        id: "lichii".into(),
-        name: "Perfil compatible principal".into(),
-        path: src.clone(),
-        file_count: stats.0,
-        size_bytes: stats.1,
-        has_saves: src.join("saves").is_dir() || src.join("mis_saves").is_dir(),
-        has_config: src.join("config").is_dir(),
-        has_sdmc: src.join("sdmc").is_dir(),
-        has_portable_user: false,
-    };
-    let record = execute_import(&profile, ImportMode::KeepOldData, &root).ok()?;
-    let _ = merge_lichii_game_dirs(cfg);
-    let _ = cfg.save();
-    let _ = std::fs::write(root.join("import_dismissed"), "1");
-    Some(record)
+    let _ = std::fs::write(marker, "1");
+    copied
 }
 
 pub fn detect_profiles(portable_user: Option<&Path>) -> Vec<DetectedProfile> {
@@ -584,21 +528,6 @@ mod tests {
             assert!(!mode.label().is_empty());
             assert!(!mode.description().is_empty());
         }
-    }
-
-    #[test]
-    fn read_lichii_game_dirs_skips_virtual_roots() {
-        let base = std::env::temp_dir().join(format!("romaslator_qt_test_{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&base);
-        std::fs::create_dir_all(base.join("config")).unwrap();
-        let games = base.join("games");
-        std::fs::create_dir_all(&games).unwrap();
-        let ini = "Paths\\gamedirs\\size=3\nPaths\\gamedirs\\1\\path=SDMC\nPaths\\gamedirs\\2\\path=UserNAND\n";
-        let ini = format!("{ini}Paths\\gamedirs\\3\\path={}\n", games.display());
-        std::fs::write(base.join("config/qt-config.ini"), ini).unwrap();
-        let dirs = read_lichii_game_dirs(&base);
-        assert_eq!(dirs, vec![games]);
-        let _ = std::fs::remove_dir_all(&base);
     }
 
     #[test]

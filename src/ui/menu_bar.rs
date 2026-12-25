@@ -163,6 +163,16 @@ impl RomaslatorApp {
                             ui.close();
                         }
                         ui.separator();
+                        if icons::icon_button(ui, Icon::Shield, "Claves del sistema…", accent).clicked() {
+                            self.keys_dialog_status = None;
+                            self.show_keys_dialog = true;
+                            ui.close();
+                        }
+                        if icons::icon_button(ui, Icon::Download, "Buscar actualizaciones…", accent).clicked() {
+                            self.start_update_check();
+                            ui.close();
+                        }
+                        ui.separator();
                         if icons::icon_button(ui, Icon::Restore, "Restaurar tema pino mate", accent).clicked() {
                             self.restore_pine_theme();
                             ui.close();
@@ -170,10 +180,14 @@ impl RomaslatorApp {
                     });
 
                     icons::menu_button(ui, Icon::Play, "Ayuda", p.menu_accent.color(), |ui| {
-                        ui.label(egui::RichText::new("Romaslator 1.0.0").strong());
+                        ui.label(egui::RichText::new(format!("Romaslator {}", env!("CARGO_PKG_VERSION"))).strong());
                         ui.label("Frontend Switch 1 / Switch 2");
                         ui.label("Atajos: doble clic = iniciar · clic derecho = menú del juego");
                         ui.separator();
+                        if icons::icon_button(ui, Icon::Download, "Buscar actualizaciones…", accent).clicked() {
+                            self.start_update_check();
+                            ui.close();
+                        }
                         if icons::icon_button(ui, Icon::FolderOpen, "Documentación", accent).clicked() {
                             let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("docs");
                             let _ = open_in_explorer(&dir);

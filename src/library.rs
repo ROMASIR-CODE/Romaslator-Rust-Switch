@@ -79,7 +79,7 @@ impl GameEntry {
         let format = GameFormat::from_ext(ext);
         let stem = path.file_stem().and_then(|s| s.to_str()).unwrap_or("Desconocido");
         let title_id = extract_title_id(stem)
-            .or_else(|| resolve_lichii_title_id(stem))
+            .or_else(|| resolve_title_id_from_saves(stem))
             .unwrap_or_else(|| format!("CUSTOM-{:016X}", stable_hash(stem)));
         let title = clean_title(stem);
         let size_bytes = std::fs::metadata(path).map(|m| m.len()).unwrap_or(0);
@@ -122,13 +122,11 @@ impl GameEntry {
                 }
             }
         }
-        if let Some(profile) = crate::core_bridge::lichii_profile_dir() {
-            let la = profile.join("artwork");
-            for folder in ["banner", "hero"] {
-                let base = la.join(folder);
-                for ext in ["jpg", "jpeg", "png", "webp"] {
-                    candidates.push(base.join(format!("{}.{ext}", self.title_id)));
-                }
+        let la = config_dir().join("artwork");
+        for folder in ["banner", "hero"] {
+            let base = la.join(folder);
+            for ext in ["jpg", "jpeg", "png", "webp"] {
+                candidates.push(base.join(format!("{}.{ext}", self.title_id)));
             }
         }
         candidates.into_iter().find(|p| p.is_file() && is_wide_art(p))
@@ -195,9 +193,9 @@ fn normalize_name(s: &str) -> String {
         .collect()
 }
 
-/// Resolve a title ID from Lichii's `mis_saves/<TITLE_ID>_<GameName>` folders
-/// when a game container (such as `.nup`) has no title ID in its filename.
-pub fn resolve_lichii_title_id(stem: &str) -> Option<String> {
+/// Resolve a title ID from Romaslator's own `mis_saves/<TITLE_ID>_<GameName>`
+/// folders when a game container (such as `.nup`) has no ID in its filename.
+pub fn resolve_title_id_from_saves(stem: &str) -> Option<String> {
     let root = config_dir();
     let needle = normalize_name(stem);
     if needle.is_empty() {
@@ -257,18 +255,15 @@ fn find_cover(dir: &Path, title_id: &str, title: &str) -> Option<PathBuf> {
         custom.join("custom.jpg"),
         custom.join("custom.jpeg"),
     ];
-    // Portrait icons already cached for installed games, before any wide art.
-    if let Some(profile) = crate::core_bridge::lichii_profile_dir() {
-        let icons = profile.join("icons");
+    // Portrait icons cached inside Romaslator's own profile, before any wide art.
+    let icons = config_dir().join("icons");
+    for ext in ["png", "jpg", "jpeg"] {
+        candidates.push(icons.join(format!("{title_id}.{ext}")));
+    }
+    for folder in ["boxart", "cover", "sgdb"] {
+        let base = art.join(folder);
         for ext in ["png", "jpg", "jpeg"] {
-            candidates.push(icons.join(format!("{title_id}.{ext}")));
-        }
-        let profile_art = profile.join("artwork");
-        for folder in ["", "boxart", "cover", "sgdb"] {
-            let base = if folder.is_empty() { profile_art.clone() } else { profile_art.join(folder) };
-            for ext in ["png", "jpg", "jpeg"] {
-                candidates.push(base.join(format!("{title_id}.{ext}")));
-            }
+            candidates.push(base.join(format!("{title_id}.{ext}")));
         }
     }
     for ext in ["png", "jpg", "jpeg", "webp"] {
@@ -374,7 +369,7 @@ impl Library {
                         existing.size_bytes = std::fs::metadata(p).map(|m| m.len()).unwrap_or(0);
                         if existing.title_id.starts_with("CUSTOM-") {
                             if let Some(stem) = p.file_stem().and_then(|s| s.to_str()) {
-                                if let Some(tid) = extract_title_id(stem).or_else(|| resolve_lichii_title_id(stem)) {
+                                if let Some(tid) = extract_title_id(stem).or_else(|| resolve_title_id_from_saves(stem)) {
                                     existing.title_id = tid;
                                 }
                             }

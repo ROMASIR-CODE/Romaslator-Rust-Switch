@@ -329,7 +329,7 @@ impl ModStore {
     }
 
     /// Build the effective overlay list for a title: enabled store mods plus any
-    /// manually dropped subfolders (Lichii/Eden `load/<TITLE_ID>` layout).
+    /// manually dropped subfolders (`load/<TITLE_ID>` layout).
     pub fn effective_paths(&self, title_id: &str) -> Vec<PathBuf> {
         let mut paths = Vec::new();
         for m in self.state.active_for(title_id) {

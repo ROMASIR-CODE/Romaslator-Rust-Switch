@@ -88,7 +88,7 @@ pub fn inspect_firmware(cfg: &AppConfig) -> FirmwareStatus {
 }
 
 /// All switches handed to a core launch. Values come from global config plus
-/// per-game overrides exactly as in Lichii's per-game settings model.
+/// per-game overrides using the core's native custom-INI model.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CoreSettings {
     pub game_path: PathBuf,
@@ -385,6 +385,15 @@ impl EmulationSession {
         let mut core_config_path = None;
         let mut core_child = None;
 
+        // The isolated core roaming directory is populated before launch so
+        // prod.keys / title.keys are visible to the NCA decryptor at boot.
+        let (has_prod, has_title) = crate::keys::sync_keys_to_core();
+        logs.push(LogLine::info(format!(
+            "Claves del núcleo: prod.keys {} · title.keys {}",
+            if has_prod { "presentes" } else { "ausentes" },
+            if has_title { "presentes" } else { "ausentes" }
+        )));
+
         match crate::core_bridge::find_core(cfg.core_executable.as_deref()) {
             Some(core) => match crate::core_bridge::write_core_config(&settings) {
                 Ok(ini) => match crate::core_bridge::launch_core(&core, &settings, &ini, cli) {
@@ -555,8 +564,8 @@ impl EmulationSession {
     pub fn load_state(&mut self, slot: u32, cfg: &AppConfig) -> Result<(), String> {
         let slot_file = format!("slot_{slot:02}.json");
         let mut candidates = vec![cfg.paths.saves_dir.join(&self.game.title_id).join(&slot_file)];
-        let lichii = legacy_save_dir(&self.game.title_id);
-        if let Some(dir) = &lichii {
+        let legacy = legacy_save_dir(&self.game.title_id);
+        if let Some(dir) = &legacy {
             candidates.push(dir.join(&slot_file));
         }
         for path in candidates {
@@ -568,8 +577,8 @@ impl EmulationSession {
             self.log(LogLine::info(format!("Estado cargado desde ranura {slot:02}")));
             return Ok(());
         }
-        // Lichii stores native Switch save data in mis_saves/<TITLE_ID>_<Game>.
-        if let Some(dir) = lichii {
+        // Native Switch save data lives in mis_saves/<TITLE_ID>_<Game>.
+        if let Some(dir) = legacy {
             if let Some(file) = std::fs::read_dir(&dir)
                 .ok()
                 .and_then(|rd| rd.flatten().find(|e| e.path().is_file()))
@@ -639,7 +648,7 @@ impl SettingsBridge for CoreSettings {
     }
 }
 
-/// Command line options matching Lichii's launch flags where applicable.
+/// Command line options accepted by the native core launcher.
 #[derive(Debug, Clone)]
 pub struct CliArgs {
     pub game_path: Option<PathBuf>,

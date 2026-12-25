@@ -448,10 +448,6 @@ impl Default for BannerConfig {
 pub struct ArtworkConfig {
     #[serde(default)]
     pub sgdb_api_key: String,
-    #[serde(default)]
-    pub iidb_api_key: String,
-    #[serde(default)]
-    pub sgdb_proxy: String,
     #[serde(default = "default_true")]
     pub show_library_banner: bool,
     #[serde(default = "default_banner_height")]
@@ -464,8 +460,6 @@ impl Default for ArtworkConfig {
     fn default() -> Self {
         Self {
             sgdb_api_key: String::new(),
-            iidb_api_key: String::new(),
-            sgdb_proxy: String::new(),
             show_library_banner: true,
             banner_height: default_banner_height(),
             allow_online_lookup: true,

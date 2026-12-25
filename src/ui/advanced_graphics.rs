@@ -126,6 +126,7 @@ impl RomaslatorApp {
 
                 if dirty {
                     self.mark_dirty();
+                    self.apply_live_frameskip();
                 }
 
                 // Live telemetry from the active session's AdaptiveFrameSkip.

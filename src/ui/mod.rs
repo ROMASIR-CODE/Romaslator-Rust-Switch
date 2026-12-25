@@ -13,6 +13,7 @@ pub mod logs_view;
 pub mod menu_bar;
 pub mod mod_store_view;
 pub mod options_view;
+pub mod system_dialogs;
 pub mod system_view;
 
 use crate::artwork::ArtworkWorker;
@@ -161,6 +162,14 @@ pub struct RomaslatorApp {
     pub artwork_state: ArtworkDialogState,
     pub audio_devices: Vec<String>,
     pub audio_apply_deadline: Option<std::time::Instant>,
+    pub show_keys_dialog: bool,
+    pub keys_dialog_status: Option<String>,
+    pub show_updater_dialog: bool,
+    pub update_status: String,
+    pub update_available: Option<crate::updater::UpdateInfo>,
+    pub update_busy: bool,
+    pub update_rx: Option<std::sync::mpsc::Receiver<crate::updater::UpdateEvent>>,
+    pub title_id_rx: Option<std::sync::mpsc::Receiver<(String, String, String)>>,
 }
 
 impl RomaslatorApp {
@@ -172,11 +181,10 @@ impl RomaslatorApp {
         // Direct `-g <game>` launches skip library-wide indexing and profile
         // discovery: they only need the requested title and the active config.
         let direct_launch = cli_args.game_path.is_some();
-        let _ = crate::artwork::seed_chosen_from_profile();
         let mut cfg = AppConfig::load();
         cfg.sync_core_options();
         cfg.ensure_directories();
-        let adopted = crate::import::auto_adopt_lichii(&mut cfg);
+        let migrated = crate::import::migrate_legacy_data_once();
         cfg.theme.palette.apply(&cc.egui_ctx);
 
         let mut library = Library::load();
@@ -209,12 +217,10 @@ impl RomaslatorApp {
             selected_game: None,
             selected_banner_for: None,
             selected_banner_path: None,
-            status_message: match adopted {
-                Some(ref rec) => format!(
-                    "Perfil importado · {} archivos · {} juegos indexados",
-                    rec.copied_files, scanned
-                ),
-                None => format!("Romaslator listo · {scanned} juegos indexados"),
+            status_message: if migrated > 0 {
+                format!("Guardados migrados ({migrated} archivos) · {scanned} juegos indexados")
+            } else {
+                format!("Romaslator listo · {scanned} juegos indexados")
             },
             show_import_wizard,
             detected_profiles,
@@ -228,7 +234,7 @@ impl RomaslatorApp {
             report_status: CompatibilityStatus::Playable,
             report_notes: String::new(),
             last_config_save: None,
-            needs_save: adopted.is_some(),
+            needs_save: false,
             frame_watch: std::time::Instant::now(),
             wallpaper_dt: 0.0,
             library_filter: LibraryFilter::All,
@@ -260,13 +266,27 @@ impl RomaslatorApp {
             artwork_state: ArtworkDialogState::default(),
             audio_devices: crate::audio::output_devices(),
             audio_apply_deadline: None,
+            show_keys_dialog: false,
+            keys_dialog_status: None,
+            show_updater_dialog: false,
+            update_status: format!("Versión instalada: {}", env!("CARGO_PKG_VERSION")),
+            update_available: None,
+            update_busy: false,
+            update_rx: None,
+            title_id_rx: None,
         };
+        if let Some(requested) = app.cli_args.game_path.as_deref() {
+            let wanted = requested.to_string_lossy().replace('\\', "/").to_lowercase();
+            if let Some(entry) = app.library.games.iter().find(|g| {
+                g.path.to_string_lossy().replace('\\', "/").to_lowercase() == wanted
+                    && !crate::artwork::is_title_id(&g.title_id)
+            }) {
+                app.title_id_rx = Some(crate::core_bridge::watch_logged_title_id(entry.title_id.clone()));
+            }
+        }
         app.push_log(LogLine::info("Romaslator inicializado"));
-        if let Some(rec) = adopted {
-            app.push_log(LogLine::info(format!(
-                "Perfil {} adoptado desde {} ({} archivos)",
-                rec.profile_name, rec.source.display(), rec.copied_files
-            )));
+        if migrated > 0 {
+            app.push_log(LogLine::info(format!("Datos anteriores migrados: {migrated} archivos")));
         }
         app
     }
@@ -309,6 +329,36 @@ impl RomaslatorApp {
             }
         }
         self.mark_dirty();
+    }
+
+    /// Rebuild the core INI for the selected frame-skip mode and restart the
+    /// core in place when a session is running, so the setting takes effect
+    /// immediately instead of only on the next launch.
+    pub fn apply_live_frameskip(&mut self) {
+        self.cfg.sync_core_options();
+        let Some(session) = self.session.as_mut() else { return };
+        session.settings.frameskip_mode = self.cfg.graphics.frameskip.mode;
+        session.settings.frameskip_max_skip = self.cfg.graphics.frameskip.effective_max_skip();
+        session.settings.frameskip_target_fps = self.cfg.graphics.frameskip.target_fps;
+        session.settings.frameskip_delta_compensation = self.cfg.graphics.frameskip.delta_compensation;
+        let game = session.game.clone();
+        let mods = session.settings.mod_paths.clone();
+        let cli = self.cli_args.clone();
+        let title = game.title.clone();
+        let bar_mode = self.game_bar_mode;
+        session.stop();
+        crate::core_bridge::reset_embedded_core();
+        let replacement = EmulationSession::start(game, &self.cfg, mods, &cli);
+        let running = replacement.state == crate::emulation::SessionState::Running;
+        self.session = Some(replacement);
+        if bar_mode && running {
+            self.boot_watcher = None;
+            self.sync_bar_viewport();
+            if let Some(pid) = self.session.as_ref().and_then(|s| s.external_pid) {
+                self.boot_watcher = Some(BootWatcher::install(pid, format!("Romaslator — {title}")));
+            }
+        }
+        self.status_message = format!("Frame-skip: {} (aplicado en el núcleo)", self.cfg.graphics.frameskip.mode.label());
     }
 
     pub fn toggle_audio_mute(&mut self) {
@@ -438,6 +488,14 @@ impl RomaslatorApp {
             return;
         };
         let Some(game) = self.library.games.get(idx).cloned() else { return };
+        let launched_title_id = game.title_id.clone();
+        if let Some(diag) = crate::keys::launch_diagnostic(&game.path) {
+            self.push_log(LogLine::error(format!("{}: {diag}", game.title)));
+            self.status_message = diag.clone();
+            self.keys_dialog_status = Some(diag);
+            self.show_keys_dialog = true;
+            return;
+        }
         // Spawn the core first: every non-essential disk write happens after
         // the game process is already booting.
         let mods = self.mod_store.effective_paths(&game.title_id);
@@ -469,11 +527,68 @@ impl RomaslatorApp {
                 let _ = s.load_state(0, &self.cfg);
             }
         }
+        if !crate::artwork::is_title_id(&launched_title_id) {
+            self.title_id_rx = Some(crate::core_bridge::watch_logged_title_id(launched_title_id));
+        }
         if let Some(entry) = self.library.games.get_mut(idx) {
             entry.last_played = Some(chrono::Utc::now());
         }
         let _ = self.library.save();
         self.status_message = format!("Lanzado en pantalla completa: {title}");
+    }
+
+    /// Promote a synthetic `CUSTOM-...` ID to the real Title ID reported by the
+    /// booted core, then trigger automatic online artwork for that ID.
+    fn poll_title_id_discovery(&mut self, ctx: &egui::Context) {
+        let (old_id, real_id, real_name) = match self.title_id_rx.as_ref().map(|rx| rx.try_recv()) {
+            Some(Ok(v)) => v,
+            Some(Err(std::sync::mpsc::TryRecvError::Empty)) => return,
+            _ => {
+                self.title_id_rx = None;
+                return;
+            }
+        };
+        self.title_id_rx = None;
+        if !crate::artwork::is_title_id(&real_id) || real_id == old_id {
+            return;
+        }
+        let old_dir = crate::artwork::custom_dir(&old_id);
+        let new_dir = crate::artwork::custom_dir(&real_id);
+        if old_dir.is_dir() {
+            let _ = std::fs::create_dir_all(new_dir.parent().unwrap_or(&new_dir));
+            let _ = std::fs::rename(&old_dir, &new_dir);
+        }
+        let mut title = None;
+        if let Some(game) = self.library.games.iter_mut().find(|g| g.title_id == old_id) {
+            game.title_id = real_id.clone();
+            if !real_name.is_empty() {
+                game.title = real_name.clone();
+            }
+            title = Some(game.title.clone());
+        }
+        self.cover_cache.retain(|k, _| !k.starts_with(&format!("{old_id}:")));
+        let _ = self.library.save();
+        self.status_message = if real_name.is_empty() {
+            format!("ID detectado automáticamente: {real_id}")
+        } else {
+            format!("ID detectado automáticamente: {real_name} [{real_id}]")
+        };
+        if let Some(target) = self.artwork_state.target.as_mut() {
+            if target.title_id == old_id {
+                target.title_id = real_id.clone();
+                if let Some(t) = title { target.title = t; }
+                self.artwork_state.manual_game_id = real_id.clone();
+                self.artwork_state.auto_title_id = Some(real_id.clone());
+                self.artwork_state.items.clear();
+                self.artwork_state.message = format!("Analizando ID {real_id}…");
+                let _ = self.artwork_worker.submit(crate::artwork::ArtworkRequest::AutoById {
+                    title_id: real_id,
+                    category: self.artwork_state.category,
+                    api_key: self.cfg.customization.artwork.sgdb_api_key.clone(),
+                });
+            }
+        }
+        ctx.request_repaint();
     }
 
     /// Restore the Romaslator window as soon as the game process exits.
@@ -499,6 +614,8 @@ impl RomaslatorApp {
             s.stop();
             self.status_message = "Sesión detenida".into();
         }
+        crate::core_bridge::reset_embedded_core();
+        self.boot_watcher = None;
         self.sync_game_window();
     }
 
@@ -602,17 +719,14 @@ impl RomaslatorApp {
 
 impl eframe::App for RomaslatorApp {
     fn clear_color(&self, _visuals: &egui::Visuals) -> [f32; 4] {
-        if self.game_bar_mode {
-            [0.0, 0.0, 0.0, 0.0]
-        } else {
-            self.display_palette.window_bg.alpha(250).to_normalized_gamma_f32()
-        }
+        self.display_palette.window_bg.alpha(250).to_normalized_gamma_f32()
     }
 
     fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         let dt = self.frame_watch.elapsed().as_secs_f32().clamp(0.001, 0.25);
         self.frame_watch = std::time::Instant::now();
         self.wallpaper_dt = dt;
+        self.poll_update_events(ctx);
         if !self.game_bar_mode && self.display_palette != self.cfg.theme.palette {
             let k = 1.0 - (-dt * 11.0).exp();
             let blended = self.display_palette.lerp(&self.cfg.theme.palette, k);
@@ -654,14 +768,16 @@ impl eframe::App for RomaslatorApp {
         }
         self.sync_game_window();
         if self.game_bar_mode {
+            let pp = ctx.pixels_per_point().max(0.5);
+            let bar_h = self.cfg.customization.bar_height.clamp(30.0, 64.0);
+            crate::core_bridge::set_bar_offset_px(if self.bar_visible { ((bar_h + 1.0) * pp).round() as i32 } else { 0 });
             let pid = self.session.as_ref().and_then(|s| s.external_pid);
-            if let Some(rect) = pid.and_then(crate::core_bridge::ensure_game_maximized) {
+            let title = format!(
+                "Romaslator — {}",
+                self.session.as_ref().map(|s| s.game.title.clone()).unwrap_or_default()
+            );
+            if let Some(rect) = pid.and_then(|p| crate::core_bridge::embed_core_window(p, &title)) {
                 self.game_rect = Some(rect);
-                self.sync_bar_viewport();
-            }
-            let rect = pid.and_then(crate::core_bridge::game_window_rect);
-            if rect.is_some() && rect != self.game_rect {
-                self.sync_bar_viewport();
             }
             if let Some(deadline) = self.audio_apply_deadline {
                 if std::time::Instant::now() > deadline {
@@ -676,6 +792,7 @@ impl eframe::App for RomaslatorApp {
             }
         }
         self.poll_benchmark();
+        self.poll_title_id_discovery(ctx);
         self.poll_artwork_worker();
         if !self.game_bar_mode {
             let b = &self.cfg.customization.banners;
@@ -696,6 +813,10 @@ impl eframe::App for RomaslatorApp {
                 crate::core_bridge::Hotkey::Fullscreen => self.toggle_game_fullscreen(),
                 crate::core_bridge::Hotkey::Bar => {
                     self.bar_visible = !self.bar_visible;
+                }
+                crate::core_bridge::Hotkey::Menu => {
+                    self.return_to_menu(None);
+                    return;
                 }
                 crate::core_bridge::Hotkey::Mute => self.toggle_audio_mute(),
                 crate::core_bridge::Hotkey::VolumeUp => self.adjust_audio(5),
@@ -861,6 +982,12 @@ impl eframe::App for RomaslatorApp {
         }
         if self.artwork_state.open {
             self.draw_game_artwork_modal(&ctx);
+        }
+        if self.show_keys_dialog {
+            self.draw_keys_dialog(&ctx);
+        }
+        if self.show_updater_dialog {
+            self.draw_updater_dialog(&ctx);
         }
     }
 }

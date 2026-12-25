@@ -65,7 +65,7 @@ fn main() -> eframe::Result<()> {
         #[cfg(windows)]
         attach_console();
         if args.show_help {
-            println!("Romaslator 1.0.0 — frontend Switch / Switch 2");
+            println!("Romaslator {} — frontend Switch / Switch 2", env!("CARGO_PKG_VERSION"));
             println!("  <ruta> / -g, --game <ruta>   Cargar juego directamente");
             println!("  -c, --config <archivo>       Configuración alternativa");
             println!("  -d, --debug <puerto>         GDB stub (puerto 1..65535)");
@@ -79,7 +79,7 @@ fn main() -> eframe::Result<()> {
             println!("  -h, --help                   Ayuda");
             return Ok(());
         }
-        println!("Romaslator 1.0.3");
+        println!("Romaslator {}", env!("CARGO_PKG_VERSION"));
         return Ok(());
     }
 

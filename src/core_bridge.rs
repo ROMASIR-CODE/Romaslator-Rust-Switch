@@ -22,10 +22,9 @@ pub static LAST_CORE_FPS: AtomicU32 = AtomicU32::new(0);
 
 #[cfg(windows)]
 static GAME_FULLSCREEN: AtomicBool = AtomicBool::new(false);
-static MAXIMIZE_PENDING: AtomicBool = AtomicBool::new(false);
-
 #[cfg(windows)]
-static SAVED_WINDOW: Mutex<Option<([i32; 4], i32, i32)>> = Mutex::new(None);
+static EMBEDDED_CORE: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+static BAR_OFFSET_PX: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(38);
 
 #[cfg(windows)]
 static HOOK_TX: OnceLock<Mutex<Option<mpsc::Sender<Hotkey>>>> = OnceLock::new();
@@ -35,9 +34,22 @@ static HOOK_TX: OnceLock<Mutex<Option<mpsc::Sender<Hotkey>>>> = OnceLock::new();
 pub enum Hotkey {
     Fullscreen,
     Bar,
+    Menu,
     Mute,
     VolumeUp,
     VolumeDown,
+}
+
+/// Root given to the native core through `EDEN_APPDATA_ROAMING`, so its logs,
+/// shader cache, keys and NAND never touch any directory outside Romaslator.
+pub fn core_data_root() -> PathBuf {
+    config_dir().join("core")
+}
+
+/// Absolute path where the core looks for `prod.keys` / `title.keys` when
+/// `EDEN_APPDATA_ROAMING` is set to `core_data_root()`.
+pub fn core_keys_dir() -> PathBuf {
+    core_data_root().join("lichii").join("keys")
 }
 
 /// Locate a usable native core, preferring explicit configuration over discovery.
@@ -60,21 +72,7 @@ pub fn find_core(core_executable: Option<&Path>) -> Option<PathBuf> {
         candidates.push(home.join("Games/Switch/eden-cli.exe"));
     }
     candidates.push(PathBuf::from(r"C:\Games\Switch\eden-cli.exe"));
-    if let Some(pf) = std::env::var_os("ProgramFiles") {
-        let pf = PathBuf::from(pf);
-        candidates.push(pf.join("Lichii/eden-cli.exe"));
-        candidates.push(pf.join("Eden/eden-cli.exe"));
-    }
-    if let Some(local) = std::env::var_os("LOCALAPPDATA") {
-        let local = PathBuf::from(local);
-        candidates.push(local.join("Programs/Lichii/eden-cli.exe"));
-        candidates.push(local.join("Programs/Eden/eden-cli.exe"));
-    }
     candidates.into_iter().find(|p| p.is_file())
-}
-
-pub fn lichii_profile_dir() -> Option<PathBuf> {
-    dirs::config_dir().map(|d| d.join("lichii"))
 }
 
 fn read_ini_lines(path: &Path) -> Option<Vec<String>> {
@@ -85,23 +83,48 @@ fn read_ini_lines(path: &Path) -> Option<Vec<String>> {
     })
 }
 
-/// Start from the imported `sdl2-config.ini` and overlay every effective key in
-/// `qt-config.ini` so all GUI-configured settings carry into the native core.
-pub fn base_config_lines() -> Vec<String> {
-    let mut paths: Vec<PathBuf> = Vec::new();
-    if let Some(l) = lichii_profile_dir() {
-        paths.push(l.join("config/sdl2-config.ini"));
+/// Replace any inherited third-party data path with the equivalent directory in
+/// Romaslator's own profile. Keeps old saves reachable without depending on the
+/// foreign profile at runtime.
+fn sanitize_legacy_paths(lines: &mut [String]) -> usize {
+    let root = config_dir();
+    let mut replaced = 0;
+    for line in lines.iter_mut() {
+        let Some((key, value)) = line.split_once('=') else { continue };
+        if key.contains('\\') || !value.contains('/') && !value.contains('\\') {
+            continue;
+        }
+        let norm = value.replace('\\', "/");
+        let lower = norm.to_ascii_lowercase();
+        let Some((pos, sep_len)) = lower.find("/lichii/").map(|p| (p, 8))
+            .or_else(|| lower.find("/eden/").map(|p| (p, 6)))
+        else {
+            continue;
+        };
+        let sub = &norm[pos + sep_len..];
+        let sub = sub.split('/').next().unwrap_or("");
+        if sub.is_empty() || sub.eq_ignore_ascii_case("config") {
+            continue;
+        }
+        let target = root.join(sub);
+        *line = format!("{key}={}", forward_slashes(&target));
+        replaced += 1;
     }
-    paths.push(config_dir().join("config/sdl2-config.ini"));
-    paths.push(config_dir().join("sdl2-config.ini"));
-    let mut lines = paths.iter().find_map(|p| read_ini_lines(p)).unwrap_or_default();
+    replaced
+}
 
-    let mut qt_paths: Vec<PathBuf> = Vec::new();
-    if let Some(l) = lichii_profile_dir() {
-        qt_paths.push(l.join("config/qt-config.ini"));
-    }
-    qt_paths.push(config_dir().join("config/qt-config.ini"));
-    if let Some(qt) = qt_paths.iter().find_map(|p| read_ini_lines(p)) {
+/// Start from Romaslator's own core-written INI (or imported `sdl2-config.ini`)
+/// and overlay every effective key from its own `qt-config.ini`.
+pub fn base_config_lines() -> Vec<String> {
+    let root = config_dir();
+    let mut paths: Vec<PathBuf> = Vec::new();
+    paths.push(root.join("cache/romaslator-core.ini"));
+    paths.push(root.join("config/sdl2-config.ini"));
+    paths.push(root.join("sdl2-config.ini"));
+    let mut lines = paths.iter().find_map(|p| read_ini_lines(p)).unwrap_or_default();
+    sanitize_legacy_paths(&mut lines);
+
+    if let Some(qt) = read_ini_lines(&root.join("config/qt-config.ini")) {
         let mut section = String::new();
         for raw in &qt {
             let line = raw.trim();
@@ -123,6 +146,8 @@ pub fn base_config_lines() -> Vec<String> {
             }
         }
     }
+    sanitize_legacy_paths(&mut lines);
+    apply_brand_settings(&mut lines);
     lines
 }
 
@@ -185,10 +210,9 @@ fn find_ini_value(text: &str, section: &str, key: &str) -> Option<String> {
     None
 }
 
-/// Merge Lichii's `config\custom\<TITLE_ID>.ini` non-global overrides on top.
+/// Merge Romaslator's `config\custom\<TITLE_ID>.ini` non-global overrides on top.
 fn apply_title_overrides(lines: &mut Vec<String>, title_id: &str) -> usize {
-    let Some(profile) = lichii_profile_dir() else { return 0 };
-    let custom = profile.join("config/custom").join(format!("{title_id}.ini"));
+    let custom = config_dir().join("config/custom").join(format!("{title_id}.ini"));
     let Ok(text) = std::fs::read_to_string(custom) else { return 0 };
     let mut section = String::new();
     let mut overrides: Vec<(String, String)> = Vec::new();
@@ -280,6 +304,75 @@ pub fn apply_audio_settings(lines: &mut Vec<String>, audio: &SystemConfig) {
     // No interface sound effects on open or button presses; game audio stays untouched.
     let _ = audio.system_sound_index;
     set_ini_value(lines, "System", "sound_index", "0");
+}
+
+/// Translate Romaslator's frame-skip selection into real core behaviour.
+/// The core has no `frame_skip` INI key: it skips presentation work through
+/// real-time core stepping (`sync_core_speed=false`) plus an explicit frame
+/// ceiling and mesh/invalidation draw skips. Applied last so neither the
+/// imported profile, the option catalogue nor title overrides can undo it.
+pub fn apply_frameskip_settings(lines: &mut Vec<String>, settings: &CoreSettings) {
+    let mode = settings.frameskip_mode;
+    let active = mode != crate::frameskip::FrameSkipMode::Off;
+    let limit = if !active {
+        settings.fps_limit
+    } else {
+        let target = settings.frameskip_target_fps.clamp(20, 120);
+        let mode_cap = match mode {
+            crate::frameskip::FrameSkipMode::Manual => target,
+            crate::frameskip::FrameSkipMode::Auto => target.max(30),
+            crate::frameskip::FrameSkipMode::AutoAggressive => (target * 3 / 4).clamp(30, 90),
+            crate::frameskip::FrameSkipMode::Eco => 30,
+            crate::frameskip::FrameSkipMode::Off => settings.fps_limit,
+        };
+        if settings.fps_limit > 0 {
+            settings.fps_limit.min(mode_cap)
+        } else {
+            mode_cap
+        }
+    };
+    set_ini_value(lines, "Renderer", "fps_limit", &limit.to_string());
+    set_ini_value(lines, "Renderer", "nx2_frame_rate_limit", &limit.clamp(30, 144).to_string());
+    set_ini_value(lines, "Renderer", "use_vsync", if active { "0" } else if settings.vsync { "2" } else { "0" });
+    set_ini_value(lines, "Renderer", "skip_unbuilt_mesh_draws", &active.to_string());
+    set_ini_value(lines, "Renderer", "skip_cpu_inner_invalidation", &active.to_string());
+    set_ini_value(lines, "Core", "sync_core_speed", "false");
+    set_ini_value(lines, "Core", "use_speed_limit", "true");
+    set_ini_value(lines, "Core", "speed_limit", "100");
+    set_ini_value(lines, "Romaslator", "frame_skip_active", &active.to_string());
+    set_ini_value(lines, "Romaslator", "frame_skip_fps_limit", &limit.to_string());
+}
+
+/// Override every identity string inherited from an imported profile so no
+/// third-party brand leaks into the core window, title captions or guest device
+/// name. Data paths (NAND / SD / load) are intentionally left untouched.
+pub fn apply_brand_settings(lines: &mut Vec<String>) {
+    for key in [
+        "device_name",
+        "eden_username",
+        "username",
+        "window_title",
+        "title_format",
+        "app_name",
+        "brand",
+        "theme",
+    ] {
+        let prefix = format!("{key}=");
+        for line in lines.iter_mut() {
+            let trimmed = line.trim();
+            if trimmed.starts_with(&prefix) || trimmed.starts_with(&format!("{key}\\default=")) {
+                *line = format!("{key}=Romaslator");
+            }
+        }
+    }
+    for line in lines.iter_mut() {
+        let trimmed = line.trim();
+        if let Some((k, v)) = trimmed.split_once('=') {
+            if !k.contains('\\') && (v.eq_ignore_ascii_case("lichii") || v.eq_ignore_ascii_case("eden")) {
+                *line = format!("{}=Romaslator", k.trim());
+            }
+        }
+    }
 }
 
 /// Generate the core INI that merges the imported profile, Romaslator's global
@@ -378,22 +471,17 @@ pub fn write_core_config(settings: &CoreSettings) -> Result<PathBuf, String> {
     set_ini_value(&mut lines, "System", "region_index", &map_region(&settings.region).to_string());
     set_ini_value(&mut lines, "System", "current_user", "0");
 
-    // Reuse the imported NAND/load/dump folders when present so saves and
-    // installed DLC stay available.
-    let profile = lichii_profile_dir();
-    let shared = |name: &str, fallback: PathBuf| -> String {
-        let path = profile
-            .as_ref()
-            .map(|p| p.join(name))
-            .filter(|p| p.is_dir())
-            .unwrap_or(fallback);
+    // All guest storage lives in Romaslator's own profile.
+    let owned = |name: &str, fallback: PathBuf| -> String {
+        let path = config_dir().join(name);
+        let path = if path.is_dir() { path } else { fallback };
         forward_slashes(&path)
     };
-    set_ini_value(&mut lines, "Data%20Storage", "nand_directory", &shared("nand", settings.cache_dir.join("nand")));
+    set_ini_value(&mut lines, "Data%20Storage", "nand_directory", &owned("nand", settings.cache_dir.join("nand")));
     set_ini_value(&mut lines, "Data%20Storage", "sdmc_directory", &forward_slashes(&settings.sd_card_dir));
-    set_ini_value(&mut lines, "Data%20Storage", "load_directory", &shared("load", settings.cache_dir.join("load")));
-    set_ini_value(&mut lines, "Data%20Storage", "dump_directory", &shared("dump", settings.cache_dir.join("dump")));
-    set_ini_value(&mut lines, "Data%20Storage", "tas_directory", &shared("tas", settings.cache_dir.join("tas")));
+    set_ini_value(&mut lines, "Data%20Storage", "load_directory", &owned("load", settings.cache_dir.join("load")));
+    set_ini_value(&mut lines, "Data%20Storage", "dump_directory", &owned("dump", settings.cache_dir.join("dump")));
+    set_ini_value(&mut lines, "Data%20Storage", "tas_directory", &owned("tas", settings.cache_dir.join("tas")));
     set_ini_value(&mut lines, "Data%20Storage", "save_directory", &forward_slashes(&settings.saves_dir));
     set_ini_value(&mut lines, "Data%20Storage", "use_virtual_sd", "true");
     set_ini_value(&mut lines, "Data%20Storage", "ext_content_from_game_dirs", "true");
@@ -417,15 +505,13 @@ pub fn write_core_config(settings: &CoreSettings) -> Result<PathBuf, String> {
     // Amiibo: mirror the mounted NTAG215 dump where the core scans for tags and
     // apply the random-ID switch from the Amiibo panel.
     set_ini_value(&mut lines, "Controls", "random_amiibo_id", &settings.random_amiibo_id.to_string());
+    let amiibo_dir = core_data_root().join("lichii").join("amiibo");
     if let Some(mounted) = settings.amiibo_mount.as_ref().and_then(|p| std::fs::read(p).ok()) {
-        if let Some(profile) = lichii_profile_dir() {
-            let target = profile.join("amiibo");
-            if std::fs::create_dir_all(&target).is_ok() {
-                let _ = std::fs::write(target.join("amiibo.bin"), &mounted);
-            }
+        if std::fs::create_dir_all(&amiibo_dir).is_ok() {
+            let _ = std::fs::write(amiibo_dir.join("amiibo.bin"), &mounted);
         }
-    } else if let Some(profile) = lichii_profile_dir() {
-        let _ = std::fs::remove_file(profile.join("amiibo/amiibo.bin"));
+    } else {
+        let _ = std::fs::remove_file(amiibo_dir.join("amiibo.bin"));
     }
 
     let overrides = apply_title_overrides(&mut lines, &settings.title_id);
@@ -435,9 +521,10 @@ pub fn write_core_config(settings: &CoreSettings) -> Result<PathBuf, String> {
     set_ini_value(&mut lines, "Renderer", "fullscreen_mode", "0");
     set_ini_value(&mut lines, "UI", "fullscreen", "false");
 
-    // Romaslator owns the final audio state: high-quality WASAPI/Cubeb output
-    // and real volume, with interface sound effects disabled.
+    // Romaslator owns the final audio, frame-skip and identity state.
     apply_audio_settings(&mut lines, &settings.audio);
+    apply_frameskip_settings(&mut lines, settings);
+    apply_brand_settings(&mut lines);
 
     if let Some(port) = settings.debug_port {
         set_ini_value(&mut lines, "Debugging", "use_gdbstub", "true");
@@ -536,16 +623,15 @@ pub fn retitle_core_window(pid: u32, title: &str) -> bool {
     #[link(name = "user32")]
     extern "system" {
         fn EnumWindows(lpEnumFunc: Option<EnumProc>, lParam: isize) -> i32;
+        fn EnumChildWindows(hWndParent: Hwnd, lpEnumFunc: Option<EnumProc>, lParam: isize) -> i32;
         fn GetWindowThreadProcessId(hWnd: Hwnd, lpdwProcessId: *mut u32) -> u32;
-        fn IsWindowVisible(hWnd: Hwnd) -> i32;
         fn GetWindowTextW(hWnd: Hwnd, lpString: *mut u16, nMaxCount: c_int) -> c_int;
         fn SetWindowTextW(hWnd: Hwnd, lpString: *const u16) -> i32;
     }
 
     struct State {
         pid: u32,
-        wide: Vec<u16>,
-        expected: String,
+        base: String,
         done: bool,
     }
 
@@ -553,43 +639,50 @@ pub fn retitle_core_window(pid: u32, title: &str) -> bool {
         let state = &mut *(lparam as *mut State);
         let mut owner = 0u32;
         GetWindowThreadProcessId(hwnd, &mut owner);
-        if owner != state.pid || IsWindowVisible(hwnd) == 0 {
+        if owner != state.pid {
             return 1;
         }
         let mut buf = [0u16; 512];
         let len = GetWindowTextW(hwnd, buf.as_mut_ptr(), buf.len() as c_int);
-        if len == 0 {
-            return 1;
-        }
-        let existing = String::from_utf16_lossy(&buf[..len as usize]);
-        if let Some(fps) = parse_caption_fps(&existing) {
-            if fps > 0 && fps < 1000 {
-                LAST_CORE_FPS.store(fps, Ordering::Relaxed);
+        let existing = String::from_utf16_lossy(&buf[..len.max(0) as usize]);
+        let mut fps = LAST_CORE_FPS.load(Ordering::Relaxed);
+        if let Some(live) = parse_caption_fps(&existing) {
+            if live > 0 && live < 1000 {
+                fps = live;
+                LAST_CORE_FPS.store(live, Ordering::Relaxed);
             }
         }
+        // Keep the live FPS in the rewritten caption: the core updates its own
+        // title every frame, so preserving the number lets the next watcher tick
+        // continue reading real FPS instead of freezing on a fixed title.
+        let wanted = if fps > 0 {
+            format!("{} · {fps} FPS", state.base)
+        } else {
+            state.base.clone()
+        };
+        let wide: Vec<u16> = std::ffi::OsStr::new(&wanted)
+            .encode_wide()
+            .chain(std::iter::once(0))
+            .collect();
         apply_romaslator_icon(hwnd);
-        if existing == state.expected {
-            state.done = true;
-            return 0;
+        if existing != wanted {
+            let _ = SetWindowTextW(hwnd, wide.as_ptr());
         }
-        if SetWindowTextW(hwnd, state.wide.as_ptr()) != 0 {
-            state.done = true;
-            return 0;
-        }
+        state.done = true;
         1
     }
 
     let mut state = State {
         pid,
-        expected: title.to_owned(),
-        wide: std::ffi::OsStr::new(title)
-            .encode_wide()
-            .chain(std::iter::once(0))
-            .collect(),
+        base: title.to_owned(),
         done: false,
     };
     unsafe {
         EnumWindows(Some(callback), &mut state as *mut State as isize);
+        // Once the core is embedded as a child, EnumWindows cannot see it.
+        if let Some(root) = find_root_hwnd() {
+            EnumChildWindows(root, Some(callback), &mut state as *mut State as isize);
+        }
     }
     state.done
 }
@@ -662,9 +755,9 @@ mod win {
     #[link(name = "user32")]
     extern "system" {
         pub fn EnumWindows(lpEnumFunc: Option<EnumProc>, lParam: Lparam) -> c_int;
+        pub fn EnumChildWindows(hWndParent: Hwnd, lpEnumFunc: Option<EnumProc>, lParam: Lparam) -> c_int;
         pub fn GetWindowThreadProcessId(hWnd: Hwnd, lpdwProcessId: *mut u32) -> u32;
         pub fn IsWindowVisible(hWnd: Hwnd) -> c_int;
-        pub fn IsZoomed(hWnd: Hwnd) -> c_int;
         pub fn GetWindowTextW(hWnd: Hwnd, lpString: *mut u16, nMaxCount: c_int) -> c_int;
         pub fn GetWindowRect(hWnd: Hwnd, lpRect: *mut Rect) -> c_int;
         pub fn SetWindowPos(
@@ -676,10 +769,6 @@ mod win {
             cy: c_int,
             uFlags: c_uint,
         ) -> c_int;
-        pub fn SetForegroundWindow(hWnd: Hwnd) -> c_int;
-        pub fn MonitorFromWindow(hWnd: Hwnd, dwFlags: c_uint) -> Hwnd;
-        pub fn GetMonitorInfoW(hMonitor: Hwnd, lpMonitorInfo: *mut MonitorInfoW) -> c_int;
-        pub fn GetSystemMetrics(nIndex: c_int) -> c_int;
         pub fn SetWindowsHookExW(
             idHook: c_int,
             lpfn: Option<HookProc>,
@@ -703,37 +792,140 @@ mod win {
             lParam: Lparam,
         ) -> c_int;
         pub fn GetAsyncKeyState(vKey: c_int) -> u16;
-        pub fn ShowWindow(hWnd: Hwnd, nCmdShow: c_int) -> c_int;
+        pub fn GetClientRect(hWnd: Hwnd, lpRect: *mut Rect) -> c_int;
+        pub fn GetParent(hWnd: Hwnd) -> Hwnd;
+        pub fn SetParent(hWnd: Hwnd, hWndParent: Hwnd) -> Hwnd;
+        pub fn GetWindowLongPtrW(hWnd: Hwnd, nIndex: c_int) -> isize;
+        pub fn SetWindowLongPtrW(hWnd: Hwnd, nIndex: c_int, dwNewLong: isize) -> isize;
+        pub fn MonitorFromWindow(hWnd: Hwnd, dwFlags: c_uint) -> Hwnd;
+        pub fn GetMonitorInfoW(hMonitor: Hwnd, lpMonitorInfo: *mut MonitorInfoW) -> c_int;
+        pub fn GetSystemMetrics(nIndex: c_int) -> c_int;
     }
 }
 
+/// Physical-pixel work area `[x, y, width, height]` of the monitor that owns
+/// the Romaslator root window, excluding the taskbar and any docked bars.
+#[cfg(windows)]
+pub fn work_area_px() -> Option<[i32; 4]> {
+    const MONITOR_DEFAULTTONEAREST: u32 = 2;
+    let root = find_root_hwnd();
+    if let Some(root) = root {
+        unsafe {
+            let monitor = win::MonitorFromWindow(root, MONITOR_DEFAULTTONEAREST);
+            let mut info = win::MonitorInfoW {
+                cb_size: std::mem::size_of::<win::MonitorInfoW>() as u32,
+                rc_monitor: win::Rect::default(),
+                rc_work: win::Rect::default(),
+                flags: 0,
+            };
+            if win::GetMonitorInfoW(monitor, &mut info) != 0 {
+                let w = info.rc_work.right - info.rc_work.left;
+                let h = info.rc_work.bottom - info.rc_work.top;
+                if w >= 320 && h >= 240 {
+                    return Some([info.rc_work.left, info.rc_work.top, w, h]);
+                }
+            }
+        }
+    }
+    unsafe {
+        let w = win::GetSystemMetrics(16); // SM_CXWORKAREA
+        let h = win::GetSystemMetrics(17); // SM_CYWORKAREA
+        let x = win::GetSystemMetrics(19); // SM_XVIRTUALSCREEN
+        let y = win::GetSystemMetrics(20); // SM_YVIRTUALSCREEN
+        if w >= 320 && h >= 240 {
+            Some([x, y, w, h])
+        } else {
+            None
+        }
+    }
+}
+
+#[cfg(not(windows))]
+pub fn work_area_px() -> Option<[i32; 4]> {
+    None
+}
+
+/// Top-level HWND owned by Romaslator (the eframe / winit root window).
+#[cfg(windows)]
+fn find_root_hwnd() -> Option<win::Hwnd> {
+    struct State { pid: u32, hwnd: Option<win::Hwnd>, area: i64 }
+    unsafe extern "system" fn cb(hwnd: win::Hwnd, lparam: win::Lparam) -> i32 {
+        let state = &mut *(lparam as *mut State);
+        let mut owner = 0u32;
+        win::GetWindowThreadProcessId(hwnd, &mut owner);
+        if owner != state.pid || win::IsWindowVisible(hwnd) == 0 || win::GetParent(hwnd) != std::ptr::null_mut() {
+            return 1;
+        }
+        let mut r = win::Rect::default();
+        if win::GetWindowRect(hwnd, &mut r) == 0 {
+            return 1;
+        }
+        let area = (r.right - r.left) as i64 * (r.bottom - r.top) as i64;
+        if area > state.area {
+            state.area = area;
+            state.hwnd = Some(hwnd);
+        }
+        1
+    }
+    let mut state = State { pid: std::process::id(), hwnd: None, area: 0 };
+    unsafe { win::EnumWindows(Some(cb), &mut state as *mut State as win::Lparam); }
+    state.hwnd
+}
+
+/// Game window owned by the core process. Once embedded as a Win32 child of
+/// Romaslator's root window, `EnumWindows` no longer sees it, so the handle is
+/// cached and child enumeration is used as fallback.
 #[cfg(windows)]
 fn find_game_hwnd(pid: u32) -> Option<win::Hwnd> {
-    struct State {
-        pid: u32,
-        hwnd: Option<win::Hwnd>,
+    let cached = EMBEDDED_CORE.load(Ordering::Relaxed) as win::Hwnd;
+    if !cached.is_null() {
+        let mut owner = 0u32;
+        let mut r = win::Rect::default();
+        unsafe {
+            win::GetWindowThreadProcessId(cached, &mut owner);
+            if owner == pid && win::GetWindowRect(cached, &mut r) != 0 {
+                return Some(cached);
+            }
+        }
+        EMBEDDED_CORE.store(0, Ordering::Relaxed);
     }
-    unsafe extern "system" fn callback(hwnd: win::Hwnd, lparam: win::Lparam) -> i32 {
+    struct State { pid: u32, hwnd: Option<win::Hwnd>, area: i64 }
+    unsafe extern "system" fn cb(hwnd: win::Hwnd, lparam: win::Lparam) -> i32 {
         let state = &mut *(lparam as *mut State);
         let mut owner = 0u32;
         win::GetWindowThreadProcessId(hwnd, &mut owner);
         if owner != state.pid || win::IsWindowVisible(hwnd) == 0 {
             return 1;
         }
-        // GetWindowTextW with a zero-length buffer returns 0 for foreign windows.
-        let mut buf = [0u16; 512];
-        if win::GetWindowTextW(hwnd, buf.as_mut_ptr(), buf.len() as i32) > 0 {
+        let mut r = win::Rect::default();
+        if win::GetWindowRect(hwnd, &mut r) == 0 {
+            return 1;
+        }
+        let area = (r.right - r.left) as i64 * (r.bottom - r.top) as i64;
+        if area > state.area {
+            state.area = area;
             state.hwnd = Some(hwnd);
-            return 0;
         }
         1
     }
-    let mut state = State { pid, hwnd: None };
-    unsafe {
-        win::EnumWindows(Some(callback), &mut state as *mut State as win::Lparam);
+    let mut state = State { pid, hwnd: None, area: 0 };
+    unsafe { win::EnumWindows(Some(cb), &mut state as *mut State as win::Lparam); }
+    if state.hwnd.is_none() {
+        if let Some(root) = find_root_hwnd() {
+            unsafe { win::EnumChildWindows(root, Some(cb), &mut state as *mut State as win::Lparam); }
+        }
     }
     state.hwnd
 }
+
+/// Drop the cached child HWND when a session ends or the core is relaunched.
+#[cfg(windows)]
+pub fn reset_embedded_core() {
+    EMBEDDED_CORE.store(0, Ordering::Relaxed);
+}
+
+#[cfg(not(windows))]
+pub fn reset_embedded_core() {}
 
 /// Caption currently displayed by the core's visible window (contains live FPS).
 #[cfg(windows)]
@@ -749,20 +941,17 @@ pub fn core_window_caption(_pid: u32) -> Option<String> {
     None
 }
 
-/// Physical-pixel rectangle `[x, y, width, height]` of the game window.
+/// Physical-pixel rectangle `[x, y, width, height]` of the embedded game area.
 #[cfg(windows)]
-pub fn game_window_rect(pid: u32) -> Option<[f32; 4]> {
-    let hwnd = find_game_hwnd(pid)?;
+pub fn game_window_rect(_pid: u32) -> Option<[f32; 4]> {
+    let root = find_root_hwnd()?;
     let mut r = win::Rect::default();
-    if unsafe { win::GetWindowRect(hwnd, &mut r) } == 0 {
+    if unsafe { win::GetClientRect(root, &mut r) } == 0 {
         return None;
     }
-    Some([
-        r.left as f32,
-        r.top as f32,
-        (r.right - r.left).max(1) as f32,
-        (r.bottom - r.top).max(1) as f32,
-    ])
+    let bar = BAR_OFFSET_PX.load(Ordering::Relaxed).max(0);
+    let h = (r.bottom - r.top - bar).max(1);
+    Some([r.left as f32, (r.top + bar) as f32, (r.right - r.left).max(1) as f32, h as f32])
 }
 
 #[cfg(not(windows))]
@@ -770,156 +959,112 @@ pub fn game_window_rect(_pid: u32) -> Option<[f32; 4]> {
     None
 }
 
-/// Record that the core was launched directly into fullscreen so the first F11
-/// drops it back to a normal window instead of re-applying the same fullscreen rect.
+/// Set the bar height in physical pixels used to place the embedded core child.
+pub fn set_bar_offset_px(px: i32) {
+    BAR_OFFSET_PX.store(px.max(0), Ordering::Relaxed);
+}
+
+/// Record that the game starts in fullscreen so the first F11 leaves it.
 #[cfg(windows)]
 pub fn mark_launched_fullscreen() {
     GAME_FULLSCREEN.store(true, Ordering::Relaxed);
-    MAXIMIZE_PENDING.store(true, Ordering::Relaxed);
-    if let Ok(mut guard) = SAVED_WINDOW.lock() {
-        *guard = None;
-    }
 }
 
 #[cfg(not(windows))]
 pub fn mark_launched_fullscreen() {}
 
-/// Maximise the freshly spawned core window once it becomes visible.
-/// SDL3 can re-centre its window while the GPU swapchain comes up, so keep
-/// re-applying SW_MAXIMIZE until Windows reports the window as zoomed.
 #[cfg(windows)]
-pub fn ensure_game_maximized(pid: u32) -> Option<[f32; 4]> {
-    if !MAXIMIZE_PENDING.load(Ordering::Relaxed) {
-        return None;
-    }
-    let hwnd = find_game_hwnd(pid)?;
-    if unsafe { win::IsZoomed(hwnd) } != 0 {
-        MAXIMIZE_PENDING.store(false, Ordering::Relaxed);
+pub fn game_fullscreen() -> bool {
+    GAME_FULLSCREEN.load(Ordering::Relaxed)
+}
+
+#[cfg(not(windows))]
+pub fn game_fullscreen() -> bool {
+    false
+}
+
+#[cfg(windows)]
+pub fn set_game_fullscreen(on: bool) {
+    GAME_FULLSCREEN.store(on, Ordering::Relaxed);
+}
+
+#[cfg(not(windows))]
+pub fn set_game_fullscreen(_on: bool) {}
+
+/// Embed the core's window as a child of Romaslator's root window, below the
+/// emulation bar, and strip every third-party caption from all core windows.
+/// SDL3 reasserts its own geometry while the swapchain comes up, so the watcher
+/// re-applies parent/style/bounds until the process exits.
+#[cfg(windows)]
+pub fn embed_core_window(pid: u32, title: &str) -> Option<[f32; 4]> {
+    use std::ffi::c_int;
+    const GWL_STYLE: c_int = -16;
+    const GWL_EXSTYLE: c_int = -20;
+    const WS_CHILD: isize = 0x4000_0000;
+    const WS_VISIBLE: isize = 0x1000_0000;
+    const WS_OVERLAPPED: isize = 0x0000_0000;
+    const WS_POPUP: isize = 0x8000_0000;
+    const WS_CAPTION: isize = 0x00C0_0000;
+    const WS_THICKFRAME: isize = 0x0004_0000;
+    const WS_SYSMENU: isize = 0x0008_0000;
+    const WS_MINIMIZEBOX: isize = 0x0002_0000;
+    const WS_MAXIMIZEBOX: isize = 0x0001_0000;
+    const WS_EX_TOPMOST: isize = 0x0000_0008;
+    const HWND_TOP: win::Hwnd = std::ptr::null_mut();
+    const SWP_NOACTIVATE: u32 = 0x0010;
+    const SWP_FRAMECHANGED: u32 = 0x0020;
+    const SWP_SHOWWINDOW: u32 = 0x0040;
+    const SWP_NOZORDER: u32 = 0x0004;
+    const SWP_NOSENDCHANGING: u32 = 0x0400;
+
+    let root = find_root_hwnd()?;
+    let core = find_game_hwnd(pid)?;
+    EMBEDDED_CORE.store(core as usize, Ordering::Relaxed);
+    // Strip third-party captions from every window owned by the core PID.
+    let _ = retitle_core_window(pid, title);
+    if root == core {
         return game_window_rect(pid);
     }
     unsafe {
-        win::ShowWindow(hwnd, 3); // SW_MAXIMIZE
-        win::SetForegroundWindow(hwnd);
+        let style = win::GetWindowLongPtrW(core, GWL_STYLE);
+        let wanted = (style & !(WS_POPUP | WS_CAPTION | WS_THICKFRAME | WS_SYSMENU | WS_MINIMIZEBOX | WS_MAXIMIZEBOX))
+            | WS_CHILD | WS_VISIBLE | WS_OVERLAPPED;
+        if win::GetParent(core) != root {
+            win::SetParent(core, root);
+            win::SetWindowLongPtrW(core, GWL_STYLE, wanted);
+            let ex = win::GetWindowLongPtrW(core, GWL_EXSTYLE) & !WS_EX_TOPMOST;
+            win::SetWindowLongPtrW(core, GWL_EXSTYLE, ex);
+        } else if style != wanted {
+            win::SetWindowLongPtrW(core, GWL_STYLE, wanted);
+        }
+        let mut r = win::Rect::default();
+        if win::GetClientRect(root, &mut r) == 0 {
+            return None;
+        }
+        let cw = (r.right - r.left).max(1);
+        let ch = (r.bottom - r.top).max(1);
+        let bar = BAR_OFFSET_PX.load(Ordering::Relaxed).clamp(0, ch - 1);
+        win::SetWindowPos(
+            core,
+            HWND_TOP,
+            0,
+            bar,
+            cw,
+            ch - bar,
+            SWP_NOACTIVATE | SWP_NOZORDER | SWP_FRAMECHANGED | SWP_SHOWWINDOW | SWP_NOSENDCHANGING,
+        );
     }
     game_window_rect(pid)
 }
 
 #[cfg(not(windows))]
-pub fn ensure_game_maximized(_pid: u32) -> Option<[f32; 4]> {
+pub fn embed_core_window(_pid: u32, _title: &str) -> Option<[f32; 4]> {
     None
 }
-
-/// Switch the game window between monitor-filling maximise and a centred
-/// restored window, without altering its Win32 styles.
-/// Returns the new `[x, y, width, height]` in physical pixels for overlay sync.
-#[cfg(windows)]
-pub fn toggle_game_fullscreen(pid: u32) -> Option<[f32; 4]> {
-    const HWND_NOTOPMOST: win::Hwnd = (-2isize) as win::Hwnd;
-    const SWP_NOZORDER: u32 = 0x0004;
-    const SWP_SHOWWINDOW: u32 = 0x0040;
-    // Suppress WM_WINDOWPOSCHANGING: SDL3 otherwise snaps the window back to
-    // its configured client size on the next frame.
-    const SWP_NOSENDCHANGING: u32 = 0x0400;
-    const MONITOR_DEFAULTTONEAREST: u32 = 2;
-
-    let hwnd = find_game_hwnd(pid)?;
-    let mut rect = win::Rect::default();
-    unsafe { win::GetWindowRect(hwnd, &mut rect) };
-
-    if GAME_FULLSCREEN.load(Ordering::Relaxed) {
-        GAME_FULLSCREEN.store(false, Ordering::Relaxed);
-        MAXIMIZE_PENDING.store(false, Ordering::Relaxed);
-        let saved = SAVED_WINDOW.lock().ok().and_then(|mut g| g.take())
-            .filter(|([x, y, w, h], _, _)| *w > 200 && *h > 200 && *x > -10_000 && *y > -10_000);
-        let (x, y, w, h) = saved.map(|([x, y, w, h], _, _)| (x, y, w, h)).unwrap_or_else(|| {
-            let monitor = unsafe { win::MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST) };
-            let mut info = win::MonitorInfoW {
-                cb_size: std::mem::size_of::<win::MonitorInfoW>() as u32,
-                ..unsafe { std::mem::zeroed() }
-            };
-            let (mx, my, mw, mh) = if unsafe { win::GetMonitorInfoW(monitor, &mut info) } != 0 {
-                let m = info.rc_monitor;
-                (m.left, m.top, m.right - m.left, m.bottom - m.top)
-            } else {
-                (0, 0, unsafe { win::GetSystemMetrics(0) }, unsafe { win::GetSystemMetrics(1) })
-            };
-            let w = ((mw * 76) / 100).min(1600).max(640);
-            let h = ((mh * 76) / 100).min(900).max(360);
-            (mx + (mw - w) / 2, my + (mh - h) / 2, w, h)
-        });
-        unsafe {
-            win::ShowWindow(hwnd, 9); // SW_RESTORE
-            win::SetWindowPos(
-                hwnd,
-                HWND_NOTOPMOST,
-                x,
-                y,
-                w,
-                h,
-                SWP_NOZORDER | SWP_SHOWWINDOW | SWP_NOSENDCHANGING,
-            );
-            win::SetForegroundWindow(hwnd);
-        }
-        Some([x as f32, y as f32, w.max(1) as f32, h.max(1) as f32])
-    } else {
-        if let Ok(mut guard) = SAVED_WINDOW.lock() {
-            *guard = Some(([rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top], 0, 0));
-        }
-        unsafe {
-            win::ShowWindow(hwnd, 3); // SW_MAXIMIZE
-            win::SetForegroundWindow(hwnd);
-        }
-        GAME_FULLSCREEN.store(true, Ordering::Relaxed);
-        MAXIMIZE_PENDING.store(true, Ordering::Relaxed);
-        game_window_rect(pid)
-    }
-}
-
-#[cfg(not(windows))]
-pub fn toggle_game_fullscreen(_pid: u32) -> Option<[f32; 4]> {
-    None
-}
-
-/// Keep the Romaslator window above the game window while the emulation bar is active.
-#[cfg(windows)]
-pub fn make_self_topmost() {
-    type Hwnd = *mut std::ffi::c_void;
-    type EnumProc = unsafe extern "system" fn(Hwnd, isize) -> i32;
-    #[link(name = "user32")]
-    extern "system" {
-        fn EnumWindows(lpEnumFunc: Option<EnumProc>, lParam: isize) -> i32;
-        fn GetWindowThreadProcessId(hWnd: Hwnd, lpdwProcessId: *mut u32) -> u32;
-        fn IsWindowVisible(hWnd: Hwnd) -> i32;
-        fn SetWindowPos(hWnd: Hwnd, hWndInsertAfter: Hwnd, X: i32, Y: i32, cx: i32, cy: i32, uFlags: u32) -> i32;
-    }
-    const HWND_TOPMOST: Hwnd = (-1isize) as Hwnd;
-    const SWP_NOMOVE: u32 = 0x0002;
-    const SWP_NOSIZE: u32 = 0x0001;
-    const SWP_NOACTIVATE: u32 = 0x0010;
-    struct State { pid: u32 }
-    unsafe extern "system" fn cb(hwnd: Hwnd, lparam: isize) -> i32 {
-        let state = &mut *(lparam as *mut State);
-        let mut owner = 0u32;
-        GetWindowThreadProcessId(hwnd, &mut owner);
-        if owner == state.pid && IsWindowVisible(hwnd) != 0 {
-            SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
-        }
-        1
-    }
-    let mut state = State { pid: std::process::id() };
-    unsafe { EnumWindows(Some(cb), &mut state as *mut State as isize); }
-}
-
-#[cfg(not(windows))]
-pub fn make_self_topmost() {}
 
 #[cfg(windows)]
 pub fn reset_fullscreen_state() {
     GAME_FULLSCREEN.store(false, Ordering::Relaxed);
-    MAXIMIZE_PENDING.store(false, Ordering::Relaxed);
-    if let Ok(mut guard) = SAVED_WINDOW.lock() {
-        *guard = None;
-    }
 }
 
 #[cfg(not(windows))]
@@ -941,10 +1086,7 @@ impl BootWatcher {
         let thread = std::thread::spawn(move || {
             let boot_end = std::time::Instant::now() + std::time::Duration::from_millis(2500);
             loop {
-                // Retitle first: SW_MAXIMIZE can block until the core pumps
-                // messages, which is exactly when branding must already be gone.
-                let _ = retitle_core_window(pid, &title);
-                let _ = ensure_game_maximized(pid);
+                let _ = embed_core_window(pid, &title);
                 let interval = if std::time::Instant::now() < boot_end {
                     std::time::Duration::from_millis(20)
                 } else {
@@ -1004,6 +1146,7 @@ impl F11Watcher {
         const VK_OEM_PLUS: u32 = 0xBB;
         const VK_SUBTRACT: u32 = 0x6D;
         const VK_ADD: u32 = 0x6B;
+        const VK_ESCAPE: u32 = 0x1B;
 
         let (tx, rx) = mpsc::channel();
         let slot = HOOK_TX.get_or_init(|| Mutex::new(None));
@@ -1016,8 +1159,10 @@ impl F11Watcher {
         unsafe extern "system" fn proc(code: i32, wparam: usize, lparam: isize) -> isize {
             if code == HC_ACTION && (wparam == WM_KEYDOWN || wparam == WM_SYSKEYDOWN) {
                 let info = &*(lparam as *const win::KbdLlHookStruct);
-                if info.vk_code == VK_F11 {
-                    let hotkey = if win::GetAsyncKeyState(VK_CONTROL) & 0x8000 != 0 {
+                if info.vk_code == VK_F11 || info.vk_code == VK_ESCAPE {
+                    let hotkey = if info.vk_code == VK_ESCAPE {
+                        Hotkey::Menu
+                    } else if win::GetAsyncKeyState(VK_CONTROL) & 0x8000 != 0 {
                         Hotkey::Bar
                     } else {
                         Hotkey::Fullscreen
@@ -1114,6 +1259,11 @@ pub fn launch_core(
     cli: &CliArgs,
 ) -> Result<Child, String> {
     let mut cmd = Command::new(core);
+    // Redirect the core's roaming directory into Romaslator's profile: keys,
+    // logs, NAND and shader caches never touch the external emulator profile.
+    let core_root = core_data_root();
+    let _ = std::fs::create_dir_all(&core_root);
+    cmd.env("EDEN_APPDATA_ROAMING", &core_root);
     cmd.arg("-c").arg(ini).arg("-g").arg(&settings.game_path);
     if cli.user_index > 0 {
         cmd.arg("-u").arg(cli.user_index.to_string());
@@ -1131,6 +1281,79 @@ pub fn launch_core(
         .stderr(std::process::Stdio::null());
     cmd.spawn()
         .map_err(|e| format!("No se pudo lanzar {}: {e}", core.display()))
+}
+
+/// Watch the isolated core log until it reports the real Switch Title ID and
+/// control-data name for the booted game. Encrypted NSPs without a numeric
+/// filename are imported with a synthetic `CUSTOM-...` ID; this recovers the
+/// official ID so online artwork lookup works automatically.
+pub fn watch_logged_title_id(old_title_id: String) -> std::sync::mpsc::Receiver<(String, String, String)> {
+    let (tx, rx) = mpsc::channel();
+    let log_path = core_data_root().join("lichii").join("log").join("eden_log.txt");
+    std::thread::spawn(move || {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(25);
+        // Start past any log left by a previous boot; the core truncates its log
+        // at launch, which resets the offset back to zero on the first poll.
+        let mut offset = std::fs::metadata(&log_path).map(|m| m.len()).unwrap_or(0);
+        while std::time::Instant::now() < deadline {
+            if let Ok(mut file) = std::fs::File::open(&log_path) {
+                use std::io::{Read, Seek, SeekFrom};
+                if let Ok(meta) = file.metadata() {
+                    if meta.len() < offset {
+                        offset = 0;
+                    }
+                }
+                if file.seek(SeekFrom::Start(offset)).is_ok() {
+                    let mut buf = Vec::new();
+                    if file.read_to_end(&mut buf).is_ok() && !buf.is_empty() {
+                        offset += buf.len() as u64;
+                        if let Some((tid, name)) = parse_logged_title(&String::from_utf8_lossy(&buf)) {
+                            let _ = tx.send((old_title_id, tid, name));
+                            return;
+                        }
+                    }
+                }
+            }
+            std::thread::sleep(std::time::Duration::from_millis(250));
+        }
+    });
+    rx
+}
+
+fn parse_logged_title(text: &str) -> Option<(String, String)> {
+    let mut name = String::new();
+    let mut tid = String::new();
+    for line in text.lines() {
+        if !tid.is_empty() && !name.is_empty() { break; }
+        if tid.is_empty() && line.contains("Load: Loading ") {
+            if let Some((pre, post)) = line.rsplit_once('(') {
+                let candidate: String = post.chars().take_while(|c| c.is_ascii_hexdigit()).collect();
+                if candidate.len() == 16 {
+                    tid = candidate.to_uppercase();
+                    if let Some((_, before)) = pre.rsplit_once("Load: Loading ") {
+                        name = before.trim().to_owned();
+                    }
+                }
+            }
+        }
+        if name.is_empty() && line.contains("Control data for ") {
+            if let Some((_, rest)) = line.split_once("Control data for ") {
+                let hex: String = rest.chars().take_while(|c| c.is_ascii_hexdigit()).collect();
+                if hex.len() == 16 {
+                    tid = hex.to_uppercase();
+                }
+                if let Some((_, quoted)) = rest.split_once("name=\"") {
+                    if let Some((value, _)) = quoted.split_once('"') {
+                        name = value.to_owned();
+                    }
+                }
+            }
+        }
+    }
+    if tid.is_empty() || !crate::artwork::is_title_id(&tid) {
+        return None;
+    }
+    Some((tid, name))
 }
 
 #[cfg(test)]
@@ -1193,5 +1416,70 @@ mod tests {
         assert_eq!(lines.iter().find(|l| l.starts_with("audio_muted=")), Some(&"audio_muted=false".to_owned()));
         assert_eq!(lines.iter().find(|l| l.starts_with("muteWhenInBackground=")), Some(&"muteWhenInBackground=false".to_owned()));
         assert_eq!(lines.iter().find(|l| l.starts_with("sound_index=")), Some(&"sound_index=0".to_owned()));
+    }
+
+    #[test]
+    fn frameskip_settings_write_real_core_keys() {
+        let mut settings = CoreSettings::from_config(
+            &crate::library::GameEntry::from_path(std::path::Path::new("Test [0100000000010000].nsp")),
+            &crate::config::AppConfig::default(),
+            vec![],
+        );
+        settings.fps_limit = 60;
+        settings.frameskip_mode = crate::frameskip::FrameSkipMode::AutoAggressive;
+        settings.frameskip_target_fps = 60;
+        let mut lines = vec![
+            "[Renderer]".into(),
+            "fps_limit=0".into(),
+            "use_vsync=2".into(),
+            "[Core]".into(),
+            "sync_core_speed=true".into(),
+        ];
+        apply_frameskip_settings(&mut lines, &settings);
+        assert_eq!(lines.iter().find(|l| l.starts_with("fps_limit=")), Some(&"fps_limit=45".to_owned()));
+        assert_eq!(lines.iter().find(|l| l.starts_with("use_vsync=")), Some(&"use_vsync=0".to_owned()));
+        assert_eq!(lines.iter().find(|l| l.starts_with("skip_unbuilt_mesh_draws=")), Some(&"skip_unbuilt_mesh_draws=true".to_owned()));
+        assert_eq!(lines.iter().find(|l| l.starts_with("skip_cpu_inner_invalidation=")), Some(&"skip_cpu_inner_invalidation=true".to_owned()));
+        assert_eq!(lines.iter().find(|l| l.starts_with("sync_core_speed=")), Some(&"sync_core_speed=false".to_owned()));
+        assert_eq!(lines.iter().find(|l| l.starts_with("speed_limit=")), Some(&"speed_limit=100".to_owned()));
+
+        settings.frameskip_mode = crate::frameskip::FrameSkipMode::Off;
+        apply_frameskip_settings(&mut lines, &settings);
+        assert_eq!(lines.iter().find(|l| l.starts_with("fps_limit=")), Some(&"fps_limit=60".to_owned()));
+        assert_eq!(lines.iter().find(|l| l.starts_with("skip_unbuilt_mesh_draws=")), Some(&"skip_unbuilt_mesh_draws=false".to_owned()));
+    }
+
+    #[test]
+    fn brand_settings_strip_identity_and_relocate_legacy_paths() {
+        let mut lines = vec![
+            "[System]".into(),
+            "device_name=Lichii".into(),
+            "eden_username=Lichii".into(),
+            "theme=lichii".into(),
+            "[Data%20Storage]".into(),
+            "nand_directory=C:/Users/Om ar/AppData/Roaming/lichii/nand".into(),
+            "save_directory=C:/Users/Om ar/AppData/Roaming/lichii/saves".into(),
+        ];
+        apply_brand_settings(&mut lines);
+        assert_eq!(lines.iter().find(|l| l.starts_with("device_name=")), Some(&"device_name=Romaslator".to_owned()));
+        assert_eq!(lines.iter().find(|l| l.starts_with("eden_username=")), Some(&"eden_username=Romaslator".to_owned()));
+        assert_eq!(lines.iter().find(|l| l.starts_with("theme=")), Some(&"theme=Romaslator".to_owned()));
+        assert_eq!(sanitize_legacy_paths(&mut lines), 2);
+        let own = forward_slashes(&config_dir());
+        assert!(lines.iter().any(|l| l == &format!("nand_directory={own}/nand")));
+        assert!(!lines.iter().any(|l| l.contains("AppData/Roaming/lichii")));
+    }
+
+    #[test]
+    fn caption_fps_parses_rewritten_title() {
+        assert_eq!(parse_caption_fps("Romaslator — Pokopia · 58 FPS"), Some(58));
+        assert_eq!(parse_caption_fps("Lichii 2026.12.3 | 45.6 FPS"), Some(45));
+    }
+
+    #[test]
+    fn logged_title_recovers_program_id_and_name() {
+        let log = "[   0.568813] Loader <Info> core\\loader\\nca.cpp:184:Load: Control data for 0100000011D90000: name=\"Pokémon Brilliant Diamond\" supported_languages=000070DD\n[   0.568952] Core <Info> core\\core.cpp:632:Load: Loading Pokémon Brilliant Diamond (0100000011D90000) ...\n";
+        assert_eq!(parse_logged_title(log), Some(("0100000011D90000".into(), "Pokémon Brilliant Diamond".into())));
+        assert_eq!(parse_logged_title("sin id"), None);
     }
 }

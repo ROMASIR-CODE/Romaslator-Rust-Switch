@@ -83,7 +83,6 @@ impl RomaslatorApp {
                 };
                 match execute_import(&prof, self.import_mode, &crate::config::config_dir()) {
                     Ok(rec) => {
-                        crate::import::merge_lichii_game_dirs(&mut self.cfg);
                         let roots = self.cfg.library_roots.clone();
                         let scanned = self.library.scan_roots(&roots);
                         self.needs_save = true;
@@ -214,8 +213,7 @@ impl RomaslatorApp {
                             };
                             match result {
                                 Ok(rec) => {
-                                    crate::import::merge_lichii_game_dirs(&mut self.cfg);
-                                    let roots = self.cfg.library_roots.clone();
+                                                let roots = self.cfg.library_roots.clone();
                                     let scanned = self.library.scan_roots(&roots);
                                     self.needs_save = true;
                                     self.status_message = format!(
