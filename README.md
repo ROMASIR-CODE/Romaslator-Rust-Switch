@@ -4,6 +4,14 @@ Frontend nativo de emulación para **Nintendo Switch / Switch 2** escrito en Rus
 
 > Romaslator es un proyecto independiente. No está afiliado a Nintendo. **No incluye juegos, firmware ni claves**: aporta tus propios archivos desde tu consola y copias de las que dispongas legalmente.
 
+## ¿Por qué Romaslator?
+
+Mismo núcleo real, **otra casa**: la emulación y la compatibilidad son las del core, pero la experiencia la manda Romaslator. Si vienes de Lichii, aquí encuentras un frontend que **no depende de sus perfiles, proxy ni procesos**, aislado en su propia carpeta, sin tocar `lichii.exe` ajeno y **sin ninguna marca de terceros** en menús, título o partida.
+
+Una sola ventana borderless con el juego embebido y una barra compacta de una fila con FPS y frame-skip reales, **detección automática del `title_id`** que hace arrancar títulos importados sin `Error 14`, **buscador propio de portadas, banners y fotos por ID**, claves propias, actualizador desde GitHub y 10 vistas cargadas de opciones, Amiibo, Mod Store y fondos. Todo verificado con 56 pruebas y un portable listo para usar.
+
+Sincero también: es `v1.0.4`, Windows x64, frontend sobre un core externo y con el arte apoyado en APIs públicas. Joven de historial, pero ya resuelto en lo que promete. Si quieres el mismo motor con una interfaz limpia, privada y sin fricción, **esta es tu cocina**.
+
 ## Estado del build (`v1.0.4`)
 
 | Elemento | Estado |
