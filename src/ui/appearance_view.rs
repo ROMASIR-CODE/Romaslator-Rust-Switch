@@ -11,14 +11,14 @@ impl RomaslatorApp {
         ui.horizontal(|ui| {
             ui.label(egui::RichText::new("Colores y fondos").size(22.0).color(p.glow.color()).strong());
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if ui.button("Restaurar bosque predeterminado").clicked() {
-                    self.cfg.theme.palette = Palette::default_forest();
-                    self.cfg.theme.preset = "Bosque Profundo".into();
+                if ui.button("Restaurar pino mate").clicked() {
+                    self.cfg.theme.palette = Palette::default_pine();
+                    self.cfg.theme.preset = "Pino Mate".into();
                     self.cfg.theme.wallpaper = WallpaperConfig::default();
                     self.wallpaper_engine.invalidate();
                     self.apply_theme(ui.ctx());
                     self.mark_dirty();
-                    self.status_message = "Tema boscoso restaurado".into();
+                    self.status_message = "Tema pino mate restaurado".into();
                 }
                 if ui.button("Guardar ahora").clicked() {
                     self.save_now();
@@ -101,13 +101,13 @@ impl RomaslatorApp {
 
     fn draw_wallpaper_controls_static(ui: &mut egui::Ui, p: &Palette, wp: &mut WallpaperConfig) -> bool {
         let mut changed = false;
-        RomaslatorApp::header_card_static(ui, p, "Fondo de pantalla", "Bosque procedural, imagen, GIF animado o HTML/CSS.");
+        RomaslatorApp::header_card_static(ui, p, "Fondo de pantalla", "Pino mate uniforme, bosque procedural, imagen, GIF animado o HTML/CSS.");
 
         changed |= egui::ComboBox::from_label("Tipo de fondo")
             .selected_text(wp.kind.label())
             .show_ui(ui, |ui| {
                 let mut c = false;
-                for kind in [WallpaperKind::Forest, WallpaperKind::Image, WallpaperKind::Gif, WallpaperKind::Html, WallpaperKind::None] {
+                for kind in [WallpaperKind::Pine, WallpaperKind::Forest, WallpaperKind::Image, WallpaperKind::Gif, WallpaperKind::Html, WallpaperKind::None] {
                     c |= ui.selectable_value(&mut wp.kind, kind, kind.label()).changed();
                 }
                 c

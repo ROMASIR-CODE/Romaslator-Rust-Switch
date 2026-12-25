@@ -11,10 +11,16 @@ use std::time::{Instant, SystemTime};
 
 const MAX_W: u32 = 1600;
 const MAX_H: u32 = 1000;
+const FOREST_MAX_W: u32 = 560;
+const FOREST_MAX_H: u32 = 360;
 const MAX_GIF_FRAMES: usize = 120;
+
+/// Matte pine needle green: uniform, zero animation, zero per-frame CPU cost.
+pub const PINE_RGB: [u8; 3] = [25, 56, 38];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum WallpaperKind {
+    Pine,
     Forest,
     Image,
     Gif,
@@ -25,7 +31,8 @@ pub enum WallpaperKind {
 impl WallpaperKind {
     pub fn label(self) -> &'static str {
         match self {
-            Self::Forest => "Bosque nativo (predeterminado)",
+            Self::Pine => "Pino mate (predeterminado)",
+            Self::Forest => "Bosque procedural (animado)",
             Self::Image => "Imagen (PNG / JPG / WebP / BMP)",
             Self::Gif => "GIF animado",
             Self::Html => "HTML / CSS",
@@ -72,18 +79,18 @@ pub struct WallpaperAdjust {
 impl Default for WallpaperAdjust {
     fn default() -> Self {
         Self {
-            opacity: 0.92,
+            opacity: 1.0,
             blur: 0.0,
             brightness: 1.0,
             zoom: 1.0,
             offset_x: 0.0,
             offset_y: 0.0,
-            tint: Rgb(18, 58, 36),
-            tint_strength: 0.12,
-            parallax: 0.35,
+            tint: Rgb(PINE_RGB[0], PINE_RGB[1], PINE_RGB[2]),
+            tint_strength: 0.0,
+            parallax: 0.0,
             animation_speed: 1.0,
             fit: WallpaperFit::Cover,
-            animate_forest: true,
+            animate_forest: false,
         }
     }
 }
@@ -98,11 +105,16 @@ pub struct WallpaperConfig {
 impl Default for WallpaperConfig {
     fn default() -> Self {
         Self {
-            kind: WallpaperKind::Forest,
+            kind: WallpaperKind::Pine,
             path: None,
             adjust: WallpaperAdjust::default(),
         }
     }
+}
+
+/// Solid matte pine texture; an 8x8 buffer scales to any window with no noise.
+pub fn render_pine(w: u32, h: u32) -> RgbaImage {
+    RgbaImage::from_pixel(w.clamp(1, 8), h.clamp(1, 8), Rgba([PINE_RGB[0], PINE_RGB[1], PINE_RGB[2], 255]))
 }
 
 pub struct WallpaperEngine {
@@ -165,6 +177,9 @@ impl WallpaperEngine {
 
         let size = ((rect.width() / 1.5).clamp(320.0, MAX_W as f32)) as u32;
         let target = (size, ((size as f32 * rect.height() / rect.width().max(1.0)).clamp(200.0, MAX_H as f32)) as u32);
+        // The procedural forest is a soft background: a small texture upscaled
+        // linearly looks identical and costs ~6x less CPU/GPU per animation tick.
+        let forest_target = fit_dimensions(target.0, target.1, FOREST_MAX_W, FOREST_MAX_H);
         let a = &cfg.adjust;
         let pixel_key = format!(
             "{:?}|{:?}|{:.2}|{:.1}|{:.2}|{:02x}{:02x}{:02x}|{:.2}|{:.1}|{}|{}x{}",
@@ -184,7 +199,19 @@ impl WallpaperEngine {
         );
         let mtime = cfg.path.as_ref().and_then(|p| std::fs::metadata(p).ok()).and_then(|m| m.modified().ok());
 
-        if cfg.kind == WallpaperKind::Gif && !self.gif_frames.is_empty() {
+        if cfg.kind == WallpaperKind::Pine {
+            if self.cache_key != pixel_key || self.texture.is_none() {
+                let mut base = render_pine(8, 8);
+                adjust_image_in_place(&mut base, a);
+                self.texture = Some(ctx.load_texture(
+                    "romaslator_wallpaper",
+                    to_color_image(&base),
+                    egui::TextureOptions::NEAREST,
+                ));
+                self.cache_key = pixel_key;
+                self.last_error = None;
+            }
+        } else if cfg.kind == WallpaperKind::Gif && !self.gif_frames.is_empty() {
             let delay = self.gif_delays.get(self.gif_index).copied().unwrap_or(80) as f32
                 / a.animation_speed.clamp(0.1, 4.0);
             self.gif_timer += dt * 1000.0;
@@ -205,20 +232,20 @@ impl WallpaperEngine {
             }
         } else if cfg.kind == WallpaperKind::Forest && a.animate_forest {
             self.forest_clock += dt * a.animation_speed;
-            let phase = (self.forest_clock * 10.0) as u64;
+            let phase = (self.forest_clock * 4.0) as u64;
             let key = format!("{pixel_key}#{phase}");
             if key != self.cache_key {
-                let base = render_forest(target.0, target.1, self.forest_clock);
-                let adjusted = adjust_image(&base, a);
+                let mut base = render_forest(forest_target.0, forest_target.1, self.forest_clock);
+                adjust_image_in_place(&mut base, a);
                 self.texture = Some(ctx.load_texture(
                     "romaslator_wallpaper",
-                    to_color_image(&adjusted),
+                    to_color_image(&base),
                     egui::TextureOptions::LINEAR,
                 ));
                 self.cache_key = key;
             }
         } else if mtime != self.source_mtime || self.cache_key != pixel_key || self.texture.is_none() {
-            match self.load_source(cfg, target) {
+            match self.load_source(cfg, if cfg.kind == WallpaperKind::Forest { forest_target } else { target }) {
                 Ok(base) => {
                     let mut adjusted = adjust_image(&base, a);
                     if a.fit == WallpaperFit::Tile {
@@ -235,7 +262,7 @@ impl WallpaperEngine {
                 }
                 Err(e) => {
                     self.last_error = Some(e);
-                    let fallback = adjust_image(&render_forest(target.0, target.1, 0.0), a);
+                    let fallback = adjust_image(&render_forest(forest_target.0, forest_target.1, 0.0), a);
                     self.texture = Some(ctx.load_texture(
                         "romaslator_wallpaper",
                         to_color_image(&fallback),
@@ -277,20 +304,18 @@ impl WallpaperEngine {
                     egui::pos2(cx + span_x * 0.5, cy + span_y * 0.5),
                 )
             };
-            #[allow(deprecated)]
-            egui::Area::new(egui::Id::new("romaslator_wallpaper_area"))
-                .order(egui::Order::Background)
-                .fixed_pos(rect.min)
-                .sense(egui::Sense::hover())
-                .show(ctx, |ui| {
-                    let img = egui::Image::new(tex).fit_to_exact_size(rect.size()).uv(uv);
-                    ui.add(img);
-                });
+            ctx.layer_painter(egui::LayerId::background()).image(
+                tex.id(),
+                rect,
+                uv,
+                egui::Color32::WHITE,
+            );
         }
     }
 
     fn load_source(&mut self, cfg: &WallpaperConfig, target: (u32, u32)) -> Result<RgbaImage, String> {
         match cfg.kind {
+            WallpaperKind::Pine => Ok(render_pine(8, 8)),
             WallpaperKind::Forest => Ok(render_forest(target.0, target.1, 0.0)),
             WallpaperKind::None => Ok(RgbaImage::new(target.0, target.1)),
             WallpaperKind::Image | WallpaperKind::Gif | WallpaperKind::Html => {
@@ -365,23 +390,27 @@ fn to_color_image(img: &RgbaImage) -> egui::ColorImage {
 
 fn adjust_image(src: &RgbaImage, a: &WallpaperAdjust) -> RgbaImage {
     let mut out = src.clone();
+    adjust_image_in_place(&mut out, a);
+    out
+}
+
+fn adjust_image_in_place(out: &mut RgbaImage, a: &WallpaperAdjust) {
     let radius = a.blur.clamp(0.0, 24.0) as i32;
     if radius > 0 {
-        out = box_blur(&out, radius.min(10), 2);
+        *out = box_blur(out, radius.min(10), 2);
     }
     let brightness = a.brightness.clamp(0.25, 2.0);
     let alpha = (a.opacity.clamp(0.05, 1.0) * 255.0) as u8;
     let ts = a.tint_strength.clamp(0.0, 1.0);
+    let tint = [a.tint.0 as f32, a.tint.1 as f32, a.tint.2 as f32];
+    let keep = 1.0 - ts;
+    let ar = alpha as f32 / 255.0;
     for px in out.pixels_mut() {
-        let mix = |v: u8, t: u8| ((v as f32 * brightness) * (1.0 - ts) + t as f32 * ts).clamp(0.0, 255.0) as u8;
-        *px = Rgba([
-            mix(px[0], a.tint.0),
-            mix(px[1], a.tint.1),
-            mix(px[2], a.tint.2),
-            (px[3] as f32 * alpha as f32 / 255.0).clamp(0.0, 255.0) as u8,
-        ]);
+        px[0] = ((px[0] as f32 * brightness) * keep + tint[0] * ts).clamp(0.0, 255.0) as u8;
+        px[1] = ((px[1] as f32 * brightness) * keep + tint[1] * ts).clamp(0.0, 255.0) as u8;
+        px[2] = ((px[2] as f32 * brightness) * keep + tint[2] * ts).clamp(0.0, 255.0) as u8;
+        px[3] = (px[3] as f32 * ar).clamp(0.0, 255.0) as u8;
     }
-    out
 }
 
 fn tile_image(src: &RgbaImage, w: u32, h: u32) -> RgbaImage {
@@ -465,24 +494,27 @@ fn box_blur(src: &RgbaImage, radius: i32, passes: usize) -> RgbaImage {
 
 /// Deterministic forest/nature wallpaper rendered procedurally (no external assets).
 pub fn render_forest(w: u32, h: u32, time: f32) -> RgbaImage {
-    let w = w.clamp(64, 1024);
-    let h = h.clamp(64, 700);
+    let w = w.clamp(64, FOREST_MAX_W);
+    let h = h.clamp(64, FOREST_MAX_H);
     let mut img = RgbaImage::new(w, h);
     let wf = w as f32;
     let hf = h as f32;
 
+    // Precompute the horizontal vignette term; the sky glow uses a cubic
+    // polynomial instead of exp() to keep animated redraws off the hot path.
+    let vig_x: Vec<f32> = (0..w).map(|x| ((x as f32 / wf - 0.5).powi(2)) * 0.9).collect();
+    let sun_dx: Vec<f32> = (0..w).map(|x| ((x as f32 / wf - 0.72) * 1.5).powi(2)).collect();
+
     for y in 0..h {
         let v = y as f32 / hf;
-        // Dusk sky: deep cedar at the top, pale mist near the horizon.
         let sky = mix_rgb([8, 26, 20], [64, 114, 78], (v * 1.35).clamp(0.0, 1.0));
+        let sun_dy = (v - 0.36).powi(2);
+        let vig_y = ((v - 0.5).powi(2)) * 0.9;
         for x in 0..w {
-            let u = x as f32 / wf;
-            let sun_dx = (u - 0.72) * 1.5;
-            let sun_dy = v - 0.36;
-            let glow = (-((sun_dx * sun_dx + sun_dy * sun_dy) * 7.0)).exp() * 0.55;
+            let t = (1.0 - (sun_dx[x as usize] + sun_dy) * 1.4).max(0.0);
+            let glow = t * t * t * 0.55;
             let mut c = mix_rgb(sky, [198, 232, 164], glow);
-            let vig = ((u - 0.5).powi(2) + (v - 0.5).powi(2)) * 0.9;
-            c = scale_rgb(c, 1.0 - vig);
+            c = scale_rgb(c, 1.0 - (vig_x[x as usize] + vig_y));
             *img.get_pixel_mut(x, y) = Rgba([c[0], c[1], c[2], 255]);
         }
     }

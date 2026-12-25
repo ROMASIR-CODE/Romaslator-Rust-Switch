@@ -10,7 +10,8 @@
 ├─────────────────────────────────────────────────────────────────────┤
 │ UI: src/ui/*  (RomaslatorApp implementa eframe::App)                 │
 │   logic(dt) → tick de sesión, repaint, autoguardado diferido         │
-│   ui()      → apply_theme → wallpaper_engine.paint → menu_bar → tab  │
+│   ui()      → apply_theme → wallpaper(ctx.content_rect()) →          │
+│               menu_bar + sidebar → vista → detalles                  │
 ├─────────────────────────────────────────────────────────────────────┤
 │ Núcleo de datos (src/lib.rs expone 10 módulos públicos):             │
 │   config · theme · wallpaper · html_wallpaper · frameskip            │
@@ -37,15 +38,16 @@ La dirección de dependencias es acíclica: `ui` depende de los módulos núcleo
 
 - `dt = frame_watch.elapsed().clamp(0.001, 0.25)` → `raw_dt_ms`.
 - Si hay sesión `Running`: `session.tick(raw_dt_ms)` delega en `AdaptiveFrameSkip::on_frame` con el `FrameSkipConfig` reconstruido desde `CoreSettings` (`SettingsBridge`) y solicita repintado cada 16 ms.
-- Si el fondo es GIF o bosque animado: repintado cada 66 ms (~15 Hz).
+- Si el fondo es GIF o bosque animado: repintado a la cadencia del GIF o 250 ms (4 Hz) para el bosque; con `Pine` no se solicitan repaints.
+- Si hay sesión `Running`, se acumula tiempo jugado y se persiste cada 30 s.
 - Si `needs_save` y han pasado ≥2 s desde el último guardado: `save_now()` persiste config, biblioteca y estado del Mod Store.
 
 ## Flujo de dibujo (`eframe::App::ui`)
 
 1. `apply_theme` aplica estilo visual egui de la paleta activa.
-2. `wallpaper_engine.paint` dibuja en `Order::Background` con UV calculados a partir de zoom, offset, paralaje y fit; el caché por `cache_key` + `mtime` evita recomputar texturas.
-3. `draw_menu_bar` (panel superior): pestañas, estado, FPS y acciones de sesión.
-4. `CentralPanel::no_frame().show` despacha a una de las 7 vistas.
+2. `wallpaper_engine.paint` dibuja en `LayerId::background()` sobre `ctx.content_rect()` con UV calculados a partir de zoom, offset, paralaje y fit; el caché por `cache_key` + `mtime` evita recomputar texturas y cubre todo el viewport.
+3. `draw_menu_bar` (`egui::MenuBar` + toolbar), `draw_sidebar` (panel lateral estilo Lichii) y `draw_status_bar`.
+4. `CentralPanel::no_frame().show` despacha a una de las 7 vistas; *Biblioteca* reserva la parte inferior para el panel de detalles fijo.
 5. Ventanas modales opcionales: asistente de importación y editor de informe de compatibilidad.
 
 ## Flujo de frame-skip adaptativo
@@ -83,7 +85,7 @@ Sin tablas por juego: el algoritmo es global y cualquier título se adapta por s
 ## Límites y fail-closed
 
 - Escaneo de biblioteca: tope de 20 000 archivos.
-- GIF: máximo 120 frames; texturas de fondo limitadas a 1600×1000; HTML a 2048×2048.
+- GIF: máximo 120 frames; texturas de fondo limitadas a 1600×1000 (bosque 560×360, pino 8×8); HTML a 2048×2048.
 - ZIP de mods: 512 MB comprimidos, 2 GB descomprimidos, 4096 entradas; rutas saneadas y extracción en `.tmp_*` antes de publicar.
 - Logs de sesión: 2000 líneas máximo, recorte de las 500 más antiguas.
 - `dt` y `raw_dt_ms` acotados antes de alimentar EMA y filtros; las lecturas fallidas no dejan datos obsoletos en el descriptor ni en la textura (fallback al bosque procedural).

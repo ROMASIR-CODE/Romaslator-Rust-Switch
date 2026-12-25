@@ -1,6 +1,6 @@
 //! Game library scanner, header inspection, per-game add-ons and saved metadata.
 
-use crate::config::data_dir;
+use crate::config::{config_dir, data_dir};
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -15,6 +15,7 @@ pub enum GameFormat {
     Xci,
     Nro,
     Nca,
+    Nup,
     Other,
 }
 
@@ -25,6 +26,7 @@ impl GameFormat {
             "xci" => Self::Xci,
             "nro" => Self::Nro,
             "nca" => Self::Nca,
+            "nup" => Self::Nup,
             _ => Self::Other,
         }
     }
@@ -35,9 +37,14 @@ impl GameFormat {
             Self::Xci => "XCI",
             Self::Nro => "NRO",
             Self::Nca => "NCA",
+            Self::Nup => "NUP",
             Self::Other => "OTRO",
         }
     }
+}
+
+pub fn is_supported_ext(ext: &str) -> bool {
+    matches!(ext.to_ascii_lowercase().as_str(), "nsp" | "xci" | "nro" | "nca" | "nup")
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -71,12 +78,14 @@ impl GameEntry {
         let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("");
         let format = GameFormat::from_ext(ext);
         let stem = path.file_stem().and_then(|s| s.to_str()).unwrap_or("Desconocido");
-        let title_id = extract_title_id(stem).unwrap_or_else(|| format!("CUSTOM-{:016X}", stable_hash(stem)));
+        let title_id = extract_title_id(stem)
+            .or_else(|| resolve_lichii_title_id(stem))
+            .unwrap_or_else(|| format!("CUSTOM-{:016X}", stable_hash(stem)));
         let title = clean_title(stem);
         let size_bytes = std::fs::metadata(path).map(|m| m.len()).unwrap_or(0);
         let detected_container = inspect_magic(path);
         let version = extract_bracket(stem, "v").unwrap_or_default();
-        let cover_path = find_cover(path, &title_id);
+        let cover_path = find_cover(path.parent().unwrap_or(path), &title_id, &title);
         Self {
             title_id,
             title,
@@ -148,9 +157,42 @@ fn stable_hash(s: &str) -> u64 {
     hasher.finish()
 }
 
+fn normalize_name(s: &str) -> String {
+    s.chars()
+        .filter(|c| c.is_ascii_alphanumeric())
+        .flat_map(char::to_lowercase)
+        .collect()
+}
+
+/// Resolve a title ID from Lichii's `mis_saves/<TITLE_ID>_<GameName>` folders
+/// when a game container (such as `.nup`) has no title ID in its filename.
+pub fn resolve_lichii_title_id(stem: &str) -> Option<String> {
+    let root = config_dir();
+    let needle = normalize_name(stem);
+    if needle.is_empty() {
+        return None;
+    }
+    for sub in ["mis_saves", "backup_saves_manual", "saves"] {
+        let dir = root.join(sub);
+        let Ok(rd) = std::fs::read_dir(&dir) else { continue };
+        for entry in rd.flatten().take(4096) {
+            let Some(name) = entry.file_name().to_str().map(str::to_owned) else { continue };
+            let Some((tid, rest)) = name.split_once('_') else { continue };
+            if tid.len() == 16
+                && tid.chars().all(|c| c.is_ascii_hexdigit())
+                && normalize_name(rest).contains(&needle)
+            {
+                return Some(tid.to_ascii_uppercase());
+            }
+        }
+    }
+    None
+}
+
 fn inspect_magic(path: &Path) -> String {
     let mut buf = [0u8; 8];
     match std::fs::File::open(path).and_then(|mut f| std::io::Read::read(&mut f, &mut buf)) {
+        Ok(4..) if buf.starts_with(b"NUP") => "NUP (Lichii)".into(),
         Ok(4..) => match &buf[0..4] {
             b"PFS0" => "PFS0 (NSP)".into(),
             b"HFS0" => "HFS0".into(),
@@ -163,13 +205,30 @@ fn inspect_magic(path: &Path) -> String {
     }
 }
 
-fn find_cover(dir: &Path, title_id: &str) -> Option<PathBuf> {
-    let candidates = [
+fn find_cover(dir: &Path, title_id: &str, title: &str) -> Option<PathBuf> {
+    let art = config_dir().join("artwork");
+    let mut candidates = vec![
         dir.join(format!("{title_id}.jpg")),
         dir.join(format!("{title_id}.png")),
+        art.join(format!("{title_id}.jpg")),
+        art.join(format!("{title_id}.png")),
+        art.join("cover").join(format!("{title_id}.jpg")),
+        art.join("cover").join(format!("{title_id}.png")),
+        art.join("boxart").join(format!("{title_id}.jpg")),
+        art.join("boxart").join(format!("{title_id}.png")),
+        art.join(format!("{title}.jpg")),
+        art.join(format!("{title}.png")),
+        art.join("cover").join(format!("{title}.jpg")),
+        art.join("cover").join(format!("{title}.png")),
         dir.join("cover.jpg"),
         dir.join("cover.png"),
     ];
+    let compact = normalize_name(title);
+    for ext in ["jpg", "png"] {
+        candidates.push(art.join("sgdb").join(format!("{title_id}.{ext}")));
+        candidates.push(art.join(format!("{compact}.{ext}")));
+        candidates.push(art.join("cover").join(format!("{compact}.{ext}")));
+    }
     candidates.into_iter().find(|p| p.is_file())
 }
 
@@ -219,11 +278,20 @@ impl Library {
                     break;
                 }
                 let ext = entry.path().extension().and_then(|e| e.to_str()).unwrap_or("");
-                if matches!(ext.to_ascii_lowercase().as_str(), "nsp" | "xci" | "nro" | "nca") {
+                if is_supported_ext(ext) {
                     let p = entry.path();
                     if let Some(existing) = self.games.iter_mut().find(|g| g.path == p) {
                         existing.size_bytes = std::fs::metadata(p).map(|m| m.len()).unwrap_or(0);
-                        existing.cover_path = find_cover(p.parent().unwrap_or(root), &existing.title_id);
+                        if existing.title_id.starts_with("CUSTOM-") {
+                            if let Some(stem) = p.file_stem().and_then(|s| s.to_str()) {
+                                if let Some(tid) = extract_title_id(stem).or_else(|| resolve_lichii_title_id(stem)) {
+                                    existing.title_id = tid;
+                                }
+                            }
+                        }
+                        if existing.cover_path.as_ref().map(|c| !c.is_file()).unwrap_or(true) {
+                            existing.cover_path = find_cover(p.parent().unwrap_or(root), &existing.title_id, &existing.title);
+                        }
                     } else {
                         self.games.push(GameEntry::from_path(p));
                     }
@@ -241,7 +309,7 @@ impl Library {
             return false;
         }
         let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
-        if !matches!(ext.as_str(), "nsp" | "xci" | "nro" | "nca") {
+        if !is_supported_ext(&ext) {
             return false;
         }
         if self.games.iter().any(|g| g.path == path) {
@@ -284,5 +352,27 @@ impl Library {
                 game.per_game.enabled_addons = list.clone();
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn nup_format_and_magic_are_recognised() {
+        assert_eq!(GameFormat::from_ext("NUP"), GameFormat::Nup);
+        assert_eq!(GameFormat::Nup.label(), "NUP");
+        assert!(is_supported_ext("nup"));
+        let p = std::env::temp_dir().join(format!("romaslator_nup_magic_{}.nup", std::process::id()));
+        std::fs::write(&p, b"NUP\x01\x80\x00\x01\x00\x80\x00").unwrap();
+        assert_eq!(inspect_magic(&p), "NUP (Lichii)");
+        let _ = std::fs::remove_file(&p);
+    }
+
+    #[test]
+    fn normalize_name_ignores_spaces_and_case() {
+        assert_eq!(normalize_name("Star Fox"), normalize_name("StarFox"));
+        assert_eq!(normalize_name("Pokopia"), "pokopia");
     }
 }

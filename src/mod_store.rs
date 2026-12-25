@@ -334,13 +334,24 @@ impl ModStore {
                 paths.push(p);
             }
         }
-        let load_dir = self.mods_dir.join("load").join(title_id);
-        if let Ok(rd) = std::fs::read_dir(&load_dir) {
-            for f in rd.flatten().take(256) {
-                if f.path().is_dir() {
-                    paths.push(f.path());
+        let root = crate::config::config_dir();
+        let load_candidates = [
+            self.mods_dir.join("load").join(title_id),
+            root.join("load").join(title_id),
+        ];
+        for load_dir in load_candidates {
+            if let Ok(rd) = std::fs::read_dir(&load_dir) {
+                for f in rd.flatten().take(256) {
+                    let p = f.path();
+                    if p.is_dir() && !paths.contains(&p) {
+                        paths.push(p);
+                    }
                 }
             }
+        }
+        let sdmc_mods = root.join("sdmc").join("ultimate").join("mods");
+        if sdmc_mods.is_dir() && !paths.contains(&sdmc_mods) {
+            paths.push(sdmc_mods);
         }
         paths
     }

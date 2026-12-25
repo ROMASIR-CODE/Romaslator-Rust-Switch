@@ -310,6 +310,32 @@ pub struct SaveSlot {
     pub label: String,
 }
 
+/// Locate an existing Lichii native save folder for a title ID, including the
+/// `<TITLE_ID>_<GameName>` layout used by `mis_saves`.
+pub fn lichii_save_dir(title_id: &str) -> Option<PathBuf> {
+    let root = crate::config::config_dir();
+    for sub in ["mis_saves", "saves", "backup_saves_manual"] {
+        let dir = root.join(sub);
+        let exact = dir.join(title_id);
+        if exact.is_dir() {
+            return Some(exact);
+        }
+        let Ok(rd) = std::fs::read_dir(&dir) else { continue };
+        for entry in rd.flatten().take(4096) {
+            let name = entry.file_name();
+            let text = name.to_string_lossy();
+            let matches = text == title_id
+                || text
+                    .strip_prefix(title_id)
+                    .is_some_and(|rest| rest.starts_with('_'));
+            if matches && entry.path().is_dir() {
+                return Some(entry.path());
+            }
+        }
+    }
+    None
+}
+
 impl EmulationSession {
     pub fn start(game: GameEntry, cfg: &AppConfig, mod_paths: Vec<PathBuf>) -> Self {
         let settings = CoreSettings::from_config(&game, cfg, mod_paths);
@@ -456,11 +482,36 @@ impl EmulationSession {
     }
 
     pub fn load_state(&mut self, slot: u32, cfg: &AppConfig) -> Result<(), String> {
-        let path = cfg.paths.saves_dir.join(&self.game.title_id).join(format!("slot_{slot:02}.json"));
-        let text = std::fs::read_to_string(&path).map_err(|e| format!("Ranura {slot}: {e}"))?;
-        let _: serde_json::Value = serde_json::from_str(&text).map_err(|e| e.to_string())?;
-        self.log(LogLine::info(format!("Estado cargado desde ranura {slot:02}")));
-        Ok(())
+        let slot_file = format!("slot_{slot:02}.json");
+        let mut candidates = vec![cfg.paths.saves_dir.join(&self.game.title_id).join(&slot_file)];
+        let lichii = lichii_save_dir(&self.game.title_id);
+        if let Some(dir) = &lichii {
+            candidates.push(dir.join(&slot_file));
+        }
+        for path in candidates {
+            if !path.is_file() {
+                continue;
+            }
+            let text = std::fs::read_to_string(&path).map_err(|e| format!("Ranura {slot}: {e}"))?;
+            let _: serde_json::Value = serde_json::from_str(&text).map_err(|e| e.to_string())?;
+            self.log(LogLine::info(format!("Estado cargado desde ranura {slot:02}")));
+            return Ok(());
+        }
+        // Lichii stores native Switch save data in mis_saves/<TITLE_ID>_<Game>.
+        if let Some(dir) = lichii {
+            if let Some(file) = std::fs::read_dir(&dir)
+                .ok()
+                .and_then(|rd| rd.flatten().find(|e| e.path().is_file()))
+            {
+                self.log(LogLine::info(format!(
+                    "Guardado Lichii detectado: {} ({})",
+                    dir.display(),
+                    file.file_name().to_string_lossy()
+                )));
+                return Ok(());
+            }
+        }
+        Err(format!("Ranura {slot}: no existe ningún estado para {}", self.game.title_id))
     }
 
     pub fn compatibility_report(&self) -> CompatibilityReport {

@@ -1,92 +1,103 @@
-//! Game library grid, details panel, per-game add-ons and quick actions.
+//! Lichii-style game library: portrait cover grid, compact list, context menu,
+//! details panel, per-game add-ons, mods and quick actions.
 
-use super::RomaslatorApp;
+use super::{LibraryView, RomaslatorApp};
+use crate::emulation::lichii_save_dir;
 use eframe::egui;
+use std::collections::HashMap;
 
 impl RomaslatorApp {
     pub fn draw_library(&mut self, ui: &mut egui::Ui) {
         let p = self.active_palette().clone();
         ui.horizontal(|ui| {
-            ui.label(egui::RichText::new("Biblioteca").size(22.0).color(p.glow.color()).strong());
+            ui.label(egui::RichText::new("Biblioteca").size(20.0).color(p.glow.color()).strong());
+            let filter = self.library_filter.label();
+            if let Some(root) = &self.active_root {
+                let name = root
+                    .file_name()
+                    .and_then(|s| s.to_str())
+                    .map(|s| s.to_owned())
+                    .unwrap_or_else(|| root.to_string_lossy().into_owned());
+                ui.label(egui::RichText::new(format!("· {name}")).size(12.0).color(p.muted_text.color()));
+            } else {
+                ui.label(egui::RichText::new(format!("· {filter}")).size(12.0).color(p.muted_text.color()));
+            }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if ui.button("Añadir juego…").clicked() {
-                    if let Some(path) = rfd::FileDialog::new()
-                        .add_filter("Juegos Switch", &["nsp", "xci", "nro", "nca"])
-                        .pick_file()
-                    {
-                        if self.library.add_file(path.clone()) {
-                            self.status_message = format!("Añadido: {}", path.display());
-                            let _ = self.library.save();
-                        } else {
-                            self.status_message = "Archivo no válido o ya en la biblioteca".into();
-                        }
-                    }
-                }
-                if ui.button("Escanear carpetas").clicked() {
-                    let n = self.library.scan_roots(&self.cfg.library_roots);
-                    let _ = self.library.save();
-                    self.status_message = format!("Escaneo completado · {n} archivos de juego");
-                }
                 ui.label(format!("{} juegos", self.library.games.len()));
             });
-        });
-        ui.horizontal(|ui| {
-            ui.label("Buscar:");
-            ui.text_edit_singleline(&mut self.search);
-            if ui.button("Limpiar").clicked() {
-                self.search.clear();
-            }
         });
         ui.separator();
 
         let ids = self.filtered_games();
-        let selected = self.selected_game;
-        let cols = ((ui.available_width() / 190.0).floor().clamp(2.0, 7.0)) as usize;
+        if ids.is_empty() {
+            self.header_card(
+                ui,
+                "No hay juegos que coincidan",
+                "Añade archivos NSP / XCI / NRO / NCA / NUP o escanea las carpetas de juegos en la barra lateral.",
+            );
+            ui.add_space(8.0);
+            self.draw_game_details(ui);
+            return;
+        }
 
+        let grid_height = (ui.available_height() - 220.0).max(220.0);
         egui::ScrollArea::vertical()
             .id_salt("romaslator_game_grid")
+            .max_height(grid_height)
             .auto_shrink([false, false])
-            .show(ui, |ui| {
-                let mut row = 0usize;
-                for (slot, &idx) in ids.iter().enumerate() {
-                    if slot % cols == 0 {
-                        ui.end_row();
-                        row += 1;
-                    }
-                    let _ = row;
+            .show(ui, |ui| match self.library_view {
+                LibraryView::Grid => self.draw_library_grid(ui, &ids),
+                LibraryView::List => self.draw_library_list(ui, &ids),
+            });
+
+        ui.separator();
+        self.draw_game_details(ui);
+    }
+
+    fn draw_library_grid(&mut self, ui: &mut egui::Ui, ids: &[usize]) {
+        let p = self.active_palette().clone();
+        let card_w = (150.0 * self.cover_scale).clamp(96.0, 280.0);
+        let cover_h = card_w * 1.5;
+        let label_h = 52.0;
+        let cell_w = card_w + 14.0;
+        let cell_h = cover_h + label_h + 14.0;
+        let cols = ((ui.available_width() / cell_w).floor().max(1.0)) as usize;
+
+        for chunk in ids.chunks(cols) {
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 10.0;
+                for &idx in chunk {
                     let game = &self.library.games[idx];
-                    let is_sel = selected == Some(idx);
-                    let fill = if is_sel { p.selected_bg.alpha(240) } else { p.card_bg.alpha(205) };
-                    let stroke = if is_sel {
+                    let is_sel = self.selected_game == Some(idx);
+                    let (rect, resp) = ui.allocate_exact_size(egui::vec2(cell_w, cell_h), egui::Sense::click());
+                    let inner = egui::Rect::from_min_size(rect.min + egui::vec2(2.0, 2.0), egui::vec2(card_w, cover_h + label_h));
+                    let radius = egui::CornerRadius::same(self.cfg.theme.card_radius.round().clamp(0.0, 255.0) as u8);
+                    let fill = if is_sel {
+                        p.selected_bg.alpha(245)
+                    } else if self.cfg.theme.dim_inactive_cards && self.selected_game.is_some() {
+                        p.card_bg.alpha(190)
+                    } else {
+                        p.card_bg.alpha(215)
+                    };
+                    let stroke = if is_sel || resp.hovered() {
                         egui::Stroke::new(2.0, p.glow.color())
                     } else {
-                        egui::Stroke::new(1.0, p.border.alpha(160))
+                        egui::Stroke::new(1.0, p.border.alpha(165))
                     };
-                    let (rect, resp) = ui.allocate_exact_size(egui::vec2(176.0, 152.0), egui::Sense::click());
-                    let radius = egui::CornerRadius::same(self.cfg.theme.card_radius.round().clamp(0.0, 255.0) as u8);
-                    ui.painter().rect_filled(rect, radius, fill);
-                    ui.painter().rect_stroke(rect, radius, stroke, egui::StrokeKind::Inside);
+                    ui.painter().rect_filled(inner, radius, fill);
+                    ui.painter().rect_stroke(inner, radius, stroke, egui::StrokeKind::Inside);
 
-                    // Cover or procedural forest placeholder tile.
-                    let cover_rect = egui::Rect::from_min_size(
-                        rect.min + egui::vec2(8.0, 8.0),
-                        egui::vec2(160.0, 90.0),
-                    );
-                    if let Some(cover) = game.cover_path.as_ref().and_then(|c| std::fs::read(c).ok()) {
-                        if let Ok(img) = image::load_from_memory(&cover) {
-                            let rgba = img.to_rgba8();
-                            let (w, h) = rgba.dimensions();
-                            let tex = ctx_texture(ui.ctx(), &game.title_id, rgba);
-                            let _ = (w, h);
-                            ui.painter().image(
-                                tex.id(),
-                                cover_rect,
-                                egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)),
-                                egui::Color32::WHITE,
-                            );
-                        }
+                    let cover_rect = egui::Rect::from_min_size(rect.min + egui::vec2(2.0, 2.0), egui::vec2(card_w, cover_h));
+                    let tex = cover_texture(ui.ctx(), &mut self.cover_cache, game);
+                    if let Some(tex) = tex {
+                        ui.painter().image(
+                            tex.id(),
+                            cover_rect,
+                            egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)),
+                            egui::Color32::WHITE,
+                        );
                     } else {
-                        ui.painter().rect_filled(cover_rect, egui::CornerRadius::same(6), p.button_bg.alpha(230));
+                        ui.painter().rect_filled(cover_rect, radius, p.button_bg.alpha(230));
                         ui.painter().text(
                             cover_rect.center(),
                             egui::Align2::CENTER_CENTER,
@@ -96,26 +107,29 @@ impl RomaslatorApp {
                         );
                     }
 
+                    if game.favorite {
+                        ui.painter().text(
+                            egui::pos2(cover_rect.max.x - 14.0, cover_rect.min.y + 14.0),
+                            egui::Align2::CENTER_CENTER,
+                            "★",
+                            egui::FontId::proportional(16.0),
+                            p.glow.color(),
+                        );
+                    }
+
                     ui.painter().text(
-                        egui::pos2(rect.min.x + 8.0, rect.min.y + 104.0),
+                        egui::pos2(inner.min.x + 8.0, cover_rect.max.y + 7.0),
                         egui::Align2::LEFT_TOP,
-                        truncate(&game.title, 24),
+                        truncate(&game.title, 22),
                         egui::FontId::proportional(12.0),
                         p.text.color(),
                     );
                     ui.painter().text(
-                        egui::pos2(rect.min.x + 8.0, rect.min.y + 124.0),
+                        egui::pos2(inner.min.x + 8.0, cover_rect.max.y + 26.0),
                         egui::Align2::LEFT_TOP,
-                        format!("{} · {}", game.title_id, game.size_label()),
+                        format!("{} · {}", game.format.label(), game.size_label()),
                         egui::FontId::proportional(10.0),
                         p.muted_text.color(),
-                    );
-                    ui.painter().text(
-                        egui::pos2(rect.max.x - 20.0, rect.min.y + 8.0),
-                        egui::Align2::CENTER_CENTER,
-                        if game.favorite { "★" } else { "☆" },
-                        egui::FontId::proportional(14.0),
-                        p.glow.color(),
                     );
 
                     if resp.clicked() {
@@ -125,12 +139,129 @@ impl RomaslatorApp {
                         self.selected_game = Some(idx);
                         self.launch_selected();
                     }
+                    self.game_context_menu(&resp, idx);
                 }
-                ui.end_row();
             });
+            ui.add_space(8.0);
+        }
+    }
 
-        ui.separator();
-        self.draw_game_details(ui);
+    fn draw_library_list(&mut self, ui: &mut egui::Ui, ids: &[usize]) {
+        let p = self.active_palette().clone();
+        let row_h = 64.0;
+        let thumb_w = 38.0;
+        for &idx in ids {
+            let game = &self.library.games[idx];
+            let is_sel = self.selected_game == Some(idx);
+            let (rect, resp) = ui.allocate_exact_size(
+                egui::vec2(ui.available_width().max(320.0), row_h),
+                egui::Sense::click(),
+            );
+            let fill = if is_sel { p.selected_bg.alpha(240) } else { p.card_bg.alpha(180) };
+            let stroke = if is_sel { egui::Stroke::new(1.5, p.glow.color()) } else { egui::Stroke::new(1.0, p.border.alpha(120)) };
+            ui.painter().rect_filled(rect, egui::CornerRadius::same(6), fill);
+            ui.painter().rect_stroke(rect, egui::CornerRadius::same(6), stroke, egui::StrokeKind::Inside);
+
+            let thumb = egui::Rect::from_min_size(rect.min + egui::vec2(8.0, 6.0), egui::vec2(thumb_w, row_h - 12.0));
+            if let Some(tex) = cover_texture(ui.ctx(), &mut self.cover_cache, game) {
+                ui.painter().image(
+                    tex.id(),
+                    thumb,
+                    egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)),
+                    egui::Color32::WHITE,
+                );
+            } else {
+                ui.painter().rect_filled(thumb, egui::CornerRadius::same(4), p.button_bg.alpha(230));
+                ui.painter().text(
+                    thumb.center(),
+                    egui::Align2::CENTER_CENTER,
+                    game.format.label(),
+                    egui::FontId::proportional(9.0),
+                    p.menu_accent.color(),
+                );
+            }
+
+            let tx = thumb.max.x + 12.0;
+            ui.painter().text(
+                egui::pos2(tx, rect.min.y + 10.0),
+                egui::Align2::LEFT_TOP,
+                format!("{} {}", if game.favorite { "★" } else { "" }, truncate(&game.title, 60)),
+                egui::FontId::proportional(13.0),
+                p.text.color(),
+            );
+            ui.painter().text(
+                egui::pos2(tx, rect.min.y + 31.0),
+                egui::Align2::LEFT_TOP,
+                format!("{} · {} · {} · {}", game.title_id, game.format.label(), game.size_label(), game.detected_container),
+                egui::FontId::proportional(10.0),
+                p.muted_text.color(),
+            );
+            let play = if game.playtime_minutes > 0 {
+                format!("{} min", game.playtime_minutes)
+            } else {
+                "sin sesión".into()
+            };
+            ui.painter().text(
+                egui::pos2(rect.max.x - 12.0, rect.min.y + 10.0),
+                egui::Align2::RIGHT_TOP,
+                play,
+                egui::FontId::proportional(10.0),
+                p.muted_text.color(),
+            );
+
+            if resp.clicked() {
+                self.selected_game = Some(idx);
+            }
+            if resp.double_clicked() {
+                self.selected_game = Some(idx);
+                self.launch_selected();
+            }
+            self.game_context_menu(&resp, idx);
+            ui.add_space(3.0);
+        }
+    }
+
+    fn game_context_menu(&mut self, resp: &egui::Response, idx: usize) {
+        resp.context_menu(|ui| {
+            let game = self.library.games[idx].clone();
+            if ui.button("▶ Iniciar juego").clicked() {
+                self.selected_game = Some(idx);
+                self.launch_selected();
+                ui.close();
+            }
+            if ui.button(format!("{} Favorito", if game.favorite { "★ Quitar" } else { "☆ Añadir" })).clicked() {
+                self.library.games[idx].favorite = !game.favorite;
+                let _ = self.library.save();
+                ui.close();
+            }
+            ui.separator();
+            if ui.button("Abrir guardados de Lichii").clicked() {
+                let dir = lichii_save_dir(&game.title_id)
+                    .unwrap_or_else(|| self.cfg.paths.saves_dir.join(&game.title_id));
+                let _ = std::fs::create_dir_all(&dir);
+                let _ = open_in_explorer(&dir);
+                ui.close();
+            }
+            if ui.button("Abrir carpeta de mods").clicked() {
+                let dir = self.cfg.paths.mods_dir.join("load").join(&game.title_id);
+                let _ = std::fs::create_dir_all(&dir);
+                let _ = open_in_explorer(&dir);
+                ui.close();
+            }
+            if ui.button("Abrir carpeta del juego").clicked() {
+                if let Some(parent) = game.path.parent() {
+                    let _ = open_in_explorer(parent);
+                }
+                ui.close();
+            }
+            ui.separator();
+            if ui.button("Enviar informe de compatibilidad").clicked() {
+                self.selected_game = Some(idx);
+                self.show_report_editor = true;
+                self.report_notes.clear();
+                ui.close();
+            }
+        });
     }
 
     fn draw_game_details(&mut self, ui: &mut egui::Ui) {
@@ -138,6 +269,10 @@ impl RomaslatorApp {
             self.header_card(ui, "Sin juego seleccionado", "Haz clic en una carátula para ver ajustes por juego, add-ons y mods.");
             return;
         };
+        if idx >= self.library.games.len() {
+            self.selected_game = None;
+            return;
+        }
         let p = self.active_palette().clone();
         let mut game = self.library.games[idx].clone();
         let mut do_launch = false;
@@ -145,7 +280,7 @@ impl RomaslatorApp {
             ui.heading(egui::RichText::new(&game.title).color(p.glow.color()));
             ui.label(egui::RichText::new(format!("[{}]", game.title_id)).color(p.muted_text.color()));
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if ui.button("★/☆ Favorito").clicked() {
+                if ui.button(if game.favorite { "★ Quitar favorito" } else { "☆ Favorito" }).clicked() {
                     game.favorite = !game.favorite;
                     self.library.games[idx].favorite = game.favorite;
                     let _ = self.library.save();
@@ -160,12 +295,13 @@ impl RomaslatorApp {
             });
         });
         ui.label(format!(
-            "Ruta: {} · Formato: {} · Cabecera: {} · Tamaño: {} · Versión: {}",
+            "Ruta: {} · Formato: {} · Cabecera: {} · Tamaño: {} · Versión: {} · Tiempo jugado: {} min",
             game.path.display(),
             game.format.label(),
             game.detected_container,
             game.size_label(),
-            if game.version.is_empty() { "desconocida" } else { &game.version }
+            if game.version.is_empty() { "desconocida" } else { &game.version },
+            game.playtime_minutes
         ));
 
         ui.columns(2, |cols| {
@@ -211,7 +347,7 @@ impl RomaslatorApp {
                 self.mark_dirty();
             }
             let mut notes = game.per_game.notes.clone();
-            if right.add(egui::TextEdit::multiline(&mut notes).desired_rows(3).hint_text("Notas del juego")).changed() {
+            if right.add(egui::TextEdit::multiline(&mut notes).desired_rows(2).hint_text("Notas del juego")).changed() {
                 game.per_game.notes = notes;
                 self.mark_dirty();
             }
@@ -221,7 +357,8 @@ impl RomaslatorApp {
                 let _ = open_in_explorer(&dir);
             }
             if right.button("Abrir carpeta de guardados").clicked() {
-                let dir = self.cfg.paths.saves_dir.join(&game.title_id);
+                let dir = lichii_save_dir(&game.title_id)
+                    .unwrap_or_else(|| self.cfg.paths.saves_dir.join(&game.title_id));
                 let _ = std::fs::create_dir_all(&dir);
                 let _ = open_in_explorer(&dir);
             }
@@ -234,21 +371,34 @@ impl RomaslatorApp {
     }
 }
 
+fn cover_texture(
+    ctx: &egui::Context,
+    cache: &mut HashMap<String, egui::TextureHandle>,
+    game: &crate::library::GameEntry,
+) -> Option<egui::TextureHandle> {
+    let path = game.cover_path.as_ref()?;
+    let key = format!("{}:{}", game.title_id, path.display());
+    if let Some(tex) = cache.get(&key) {
+        return Some(tex.clone());
+    }
+    let bytes = std::fs::read(path).ok()?;
+    let img = image::load_from_memory(&bytes).ok()?.to_rgba8();
+    let (w, h) = img.dimensions();
+    let tex = ctx.load_texture(
+        format!("cover_{}", game.title_id),
+        egui::ColorImage::from_rgba_unmultiplied([w as usize, h as usize], img.as_raw()),
+        egui::TextureOptions::LINEAR,
+    );
+    cache.insert(key, tex.clone());
+    Some(tex)
+}
+
 fn truncate(s: &str, max: usize) -> String {
     if s.chars().count() <= max {
         s.to_owned()
     } else {
         format!("{}…", s.chars().take(max.saturating_sub(1)).collect::<String>())
     }
-}
-
-fn ctx_texture(ctx: &egui::Context, id: &str, rgba: image::RgbaImage) -> egui::TextureHandle {
-    let (w, h) = rgba.dimensions();
-    ctx.load_texture(
-        format!("cover_{id}"),
-        egui::ColorImage::from_rgba_unmultiplied([w as usize, h as usize], rgba.as_raw()),
-        egui::TextureOptions::LINEAR,
-    )
 }
 
 pub fn open_in_explorer(path: &std::path::Path) -> Result<(), String> {

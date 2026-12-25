@@ -29,7 +29,7 @@ impl Default for PathConfig {
             mods_dir: data.join("mods"),
             cache_dir: data.join("cache"),
             screenshots_dir: data.join("screenshots"),
-            sd_card_dir: data.join("sdcard"),
+            sd_card_dir: data.join("sdmc"),
         }
     }
 }
@@ -208,8 +208,8 @@ pub struct ThemeConfig {
 impl Default for ThemeConfig {
     fn default() -> Self {
         Self {
-            preset: "Bosque Profundo".into(),
-            palette: Palette::default_forest(),
+            preset: "Pino Mate".into(),
+            palette: Palette::default_pine(),
             wallpaper: WallpaperConfig::default(),
             card_radius: 10.0,
             show_header_glow: true,

@@ -75,8 +75,17 @@ impl RomaslatorApp {
                     has_sdmc: path.join("sdmc").is_dir(),
                     has_portable_user: true,
                 };
-                match execute_import(&prof, self.import_mode, &self.cfg.paths.saves_dir) {
-                    Ok(rec) => self.status_message = format!("Importado {} ({} archivos)", rec.profile_name, rec.copied_files),
+                match execute_import(&prof, self.import_mode, &crate::config::config_dir()) {
+                    Ok(rec) => {
+                        crate::import::merge_lichii_game_dirs(&mut self.cfg);
+                        let roots = self.cfg.library_roots.clone();
+                        let scanned = self.library.scan_roots(&roots);
+                        self.needs_save = true;
+                        self.status_message = format!(
+                            "Importado {} ({} archivos) · {} juegos indexados",
+                            rec.profile_name, rec.copied_files, scanned
+                        );
+                    }
                     Err(e) => self.status_message = format!("Error: {e}"),
                 }
             }
@@ -178,13 +187,20 @@ impl RomaslatorApp {
                                     &self.cfg.paths.saves_dir,
                                 )
                             } else if let Some(prof) = self.selected_profile.and_then(|i| self.detected_profiles.get(i)).cloned() {
-                                execute_import(&prof, mode, &self.cfg.paths.saves_dir)
+                                execute_import(&prof, mode, &crate::config::config_dir())
                             } else {
                                 Err("Selecciona un perfil o una carpeta".into())
                             };
                             match result {
                                 Ok(rec) => {
-                                    self.status_message = format!("Importación completada desde {}", rec.profile_name);
+                                    crate::import::merge_lichii_game_dirs(&mut self.cfg);
+                                    let roots = self.cfg.library_roots.clone();
+                                    let scanned = self.library.scan_roots(&roots);
+                                    self.needs_save = true;
+                                    self.status_message = format!(
+                                        "Importación completada desde {} · {} juegos indexados",
+                                        rec.profile_name, scanned
+                                    );
                                     self.detected_profiles = crate::import::detect_profiles(None);
                                     self.import_state = crate::import::ImportState::load();
                                     self.show_import_wizard = false;

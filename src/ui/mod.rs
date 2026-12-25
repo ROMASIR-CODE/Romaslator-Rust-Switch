@@ -11,13 +11,14 @@ pub mod mod_store_view;
 pub mod system_view;
 
 use crate::config::AppConfig;
-use crate::emulation::{CompatibilityStatus, EmulationSession, LogLine};
+use crate::emulation::{CompatibilityStatus, EmulationSession, LogLine, SessionState};
 use crate::import::{DetectedProfile, ImportMode, ImportState};
 use crate::library::Library;
 use crate::mod_store::ModStore;
 use crate::theme::{Palette, Rgb};
 use crate::wallpaper::WallpaperEngine;
 use eframe::egui;
+use std::collections::HashMap;
 use std::time::Duration;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -29,6 +30,29 @@ pub enum AppTab {
     System,
     Import,
     Logs,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LibraryFilter {
+    All,
+    Favorites,
+    Recent,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LibraryView {
+    Grid,
+    List,
+}
+
+impl LibraryFilter {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::All => "Todos los juegos",
+            Self::Favorites => "Favoritos",
+            Self::Recent => "Recientes",
+        }
+    }
 }
 
 impl AppTab {
@@ -69,6 +93,15 @@ pub struct RomaslatorApp {
     pub last_config_save: Option<std::time::Instant>,
     pub needs_save: bool,
     pub frame_watch: std::time::Instant,
+    pub wallpaper_dt: f32,
+    pub library_filter: LibraryFilter,
+    pub library_view: LibraryView,
+    pub cover_scale: f32,
+    pub last_autosave: Option<std::time::Instant>,
+    pub show_toolbar: bool,
+    pub show_statusbar: bool,
+    pub active_root: Option<std::path::PathBuf>,
+    pub cover_cache: HashMap<String, egui::TextureHandle>,
 }
 
 impl RomaslatorApp {
@@ -76,8 +109,9 @@ impl RomaslatorApp {
         if let Some(path) = config_path {
             crate::config::set_config_override(path);
         }
-        let cfg = AppConfig::load();
+        let mut cfg = AppConfig::load();
         cfg.ensure_directories();
+        let adopted = crate::import::auto_adopt_lichii(&mut cfg);
         cfg.theme.palette.apply(&cc.egui_ctx);
 
         let mut library = Library::load();
@@ -99,7 +133,13 @@ impl RomaslatorApp {
             tab: AppTab::Library,
             search: String::new(),
             selected_game: None,
-            status_message: format!("Romaslator listo · {scanned} juegos indexados"),
+            status_message: match adopted {
+                Some(ref rec) => format!(
+                    "Perfil Lichii integrado · {} archivos · {} juegos indexados",
+                    rec.copied_files, scanned
+                ),
+                None => format!("Romaslator listo · {scanned} juegos indexados"),
+            },
             show_import_wizard,
             detected_profiles,
             selected_profile: None,
@@ -112,10 +152,25 @@ impl RomaslatorApp {
             report_status: CompatibilityStatus::Playable,
             report_notes: String::new(),
             last_config_save: None,
-            needs_save: false,
+            needs_save: adopted.is_some(),
             frame_watch: std::time::Instant::now(),
+            wallpaper_dt: 0.0,
+            library_filter: LibraryFilter::All,
+            library_view: LibraryView::Grid,
+            cover_scale: 1.0,
+            last_autosave: None,
+            show_toolbar: true,
+            show_statusbar: true,
+            active_root: None,
+            cover_cache: HashMap::new(),
         };
         app.push_log(LogLine::info("Romaslator inicializado"));
+        if let Some(rec) = adopted {
+            app.push_log(LogLine::info(format!(
+                "Perfil {} adoptado desde {} ({} archivos)",
+                rec.profile_name, rec.source.display(), rec.copied_files
+            )));
+        }
         app
     }
 
@@ -163,17 +218,33 @@ impl RomaslatorApp {
 
     pub fn filtered_games(&self) -> Vec<usize> {
         let q = self.search.trim().to_lowercase();
-        self.library
+        let mut ids: Vec<usize> = self
+            .library
             .games
             .iter()
             .enumerate()
             .filter(|(_, g)| {
-                q.is_empty()
+                let matches_query = q.is_empty()
                     || g.title.to_lowercase().contains(&q)
-                    || g.title_id.to_lowercase().contains(&q)
+                    || g.title_id.to_lowercase().contains(&q);
+                let matches_root = self.active_root.as_ref().is_none_or(|root| g.path.starts_with(root));
+                let matches_filter = match self.library_filter {
+                    LibraryFilter::All => true,
+                    LibraryFilter::Favorites => g.favorite,
+                    LibraryFilter::Recent => g.last_played.is_some(),
+                };
+                matches_query && matches_root && matches_filter
             })
             .map(|(i, _)| i)
-            .collect()
+            .collect();
+        if self.library_filter == LibraryFilter::Recent {
+            ids.sort_by(|a, b| {
+                self.library.games[*b]
+                    .last_played
+                    .cmp(&self.library.games[*a].last_played)
+            });
+        }
+        ids
     }
 
     pub fn launch_selected(&mut self) {
@@ -183,8 +254,16 @@ impl RomaslatorApp {
         };
         let Some(game) = self.library.games.get(idx).cloned() else { return };
         let mods = self.mod_store.effective_paths(&game.title_id);
-        let session = EmulationSession::start(game, &self.cfg, mods);
-        self.status_message = format!("Lanzado: {}", session.game.title);
+        let mut session = EmulationSession::start(game, &self.cfg, mods);
+        if self.cfg.system.auto_load_saves {
+            let _ = session.load_state(0, &self.cfg);
+        }
+        let title = session.game.title.clone();
+        if let Some(entry) = self.library.games.get_mut(idx) {
+            entry.last_played = Some(chrono::Utc::now());
+        }
+        let _ = self.library.save();
+        self.status_message = format!("Lanzado: {title}");
         self.session = Some(session);
         self.tab = AppTab::Logs;
     }
@@ -228,6 +307,7 @@ impl eframe::App for RomaslatorApp {
     fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         let dt = self.frame_watch.elapsed().as_secs_f32().clamp(0.001, 0.25);
         self.frame_watch = std::time::Instant::now();
+        self.wallpaper_dt = dt;
 
         // Tick the session's generic frame-skip engine with real frame timing.
         let raw_dt_ms = dt * 1000.0;
@@ -237,38 +317,57 @@ impl eframe::App for RomaslatorApp {
                 ctx.request_repaint_after(Duration::from_millis(16));
             }
         }
-        if self.cfg.theme.wallpaper.kind == crate::wallpaper::WallpaperKind::Gif
-            || (self.cfg.theme.wallpaper.kind == crate::wallpaper::WallpaperKind::Forest
-                && self.cfg.theme.wallpaper.adjust.animate_forest)
-        {
+        if self.cfg.theme.wallpaper.kind == crate::wallpaper::WallpaperKind::Gif {
             ctx.request_repaint_after(Duration::from_millis(66));
+        } else if self.cfg.theme.wallpaper.kind == crate::wallpaper::WallpaperKind::Forest
+            && self.cfg.theme.wallpaper.adjust.animate_forest
+        {
+            ctx.request_repaint_after(Duration::from_millis(250));
         }
         if self.needs_save && self.last_config_save.map(|t| t.elapsed() > Duration::from_secs(2)).unwrap_or(false) {
             self.save_now();
+        }
+        if self.last_autosave.map(|t| t.elapsed() > Duration::from_secs(30)).unwrap_or(true) {
+            self.last_autosave = Some(std::time::Instant::now());
+            if let Some(session) = self.session.as_ref() {
+                if session.state == SessionState::Running {
+                    let mins = (session.started.elapsed().as_secs() / 60).max(1);
+                    if let Some(entry) = self.library.games.iter_mut().find(|g| g.title_id == session.game.title_id) {
+                        entry.playtime_minutes = entry.playtime_minutes.saturating_add(mins);
+                        entry.last_played = Some(chrono::Utc::now());
+                        let _ = self.library.save();
+                    }
+                }
+            }
         }
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
-        let dt = 1.0 / 60.0;
+        let dt = self.wallpaper_dt;
         self.apply_theme(&ctx);
 
         // Keep the wallpaper painted behind every panel.
-        let screen = ui.max_rect();
+        let screen = ctx.content_rect();
         let pointer = ctx.pointer_hover_pos().map(|p| (p - screen.center()) / screen.width().max(1.0));
         self.wallpaper_engine.paint(&ctx, screen, &self.cfg.theme.wallpaper, dt, pointer);
 
         self.draw_menu_bar(ui);
 
-        egui::CentralPanel::no_frame().show(ui, |ui| match self.tab {
-            AppTab::Library => self.draw_library(ui),
-            AppTab::AdvancedGraphics => self.draw_advanced_graphics(ui),
-            AppTab::Appearance => self.draw_appearance(ui),
-            AppTab::ModStore => self.draw_mod_store(ui),
-            AppTab::System => self.draw_system(ui),
-            AppTab::Import => self.draw_import(ui),
-            AppTab::Logs => self.draw_logs(ui),
+        egui::CentralPanel::no_frame().show(ui, |ui| {
+            self.draw_sidebar(ui);
+            match self.tab {
+                AppTab::Library => self.draw_library(ui),
+                AppTab::AdvancedGraphics => self.draw_advanced_graphics(ui),
+                AppTab::Appearance => self.draw_appearance(ui),
+                AppTab::ModStore => self.draw_mod_store(ui),
+                AppTab::System => self.draw_system(ui),
+                AppTab::Import => self.draw_import(ui),
+                AppTab::Logs => self.draw_logs(ui),
+            }
         });
+
+        self.draw_status_bar(ui);
 
         if self.show_import_wizard {
             self.draw_import_wizard(&ctx);

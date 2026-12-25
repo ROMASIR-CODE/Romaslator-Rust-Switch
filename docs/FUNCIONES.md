@@ -30,7 +30,7 @@ Declaraciones públicas: `config`, `emulation`, `frameskip`, `html_wallpaper`, `
 | `ConsoleMode` | `enum { Switch1, Switch2 }` | `label(self)` → `"Nintendo Switch"` / `"Nintendo Switch 2"`. |
 | `GraphicsConfig` | `struct` | 22 campos: `resolution_scale`, `upscaler`, `frame_generation`, `vsync`, `fps_limit`, `async_shader_compilation`, `pipeline_cache`, `shader_cache`, `texture_filter`, `anisotropic_filtering`, `anti_aliasing`, `gpu_thread_split`, `nx2_boost`, `cpu_thread_count`, `fast_memcpy`, `disable_surface_cache`, `renderer_backend`, `hdr`, `dithering`, `docked_mode`, `show_performance_overlay`, `frameskip: FrameSkipConfig`. Default: FSR, 1.0×, 60 FPS, GPU split y NX2 boost activos, `FrameSkipConfig::default()`. |
 | `SystemConfig` | `struct` | 14 campos: `console_mode`, `region`, `language`, `timezone`, `audio_backend`, `audio_volume`, `sound_speed`, `use_keyboard_controller`, `motion_from_mouse`, `controller_vibration`, `auto_load_saves`, `save_every_minutes`, `check_updates_on_start`, `telemetry_reports`. Default: Switch 2, Europe, Español, Cubeb. |
-| `ThemeConfig` | `struct` | `preset`, `palette: Palette`, `wallpaper: WallpaperConfig`, `card_radius`, `show_header_glow`, `dim_inactive_cards`. |
+| `ThemeConfig` | `struct` | `preset` (*Pino Mate* por defecto), `palette: Palette`, `wallpaper: WallpaperConfig`, `card_radius`, `show_header_glow`, `dim_inactive_cards`. |
 | `ModStoreConfig` | `struct` | `catalog_url`, `auto_check_updates`, `installed`, `enabled`. |
 | `AppConfig` | `struct` | Raíz: `paths`, `graphics`, `system`, `theme`, `mod_store`, `library_roots`, `favorite_titles`, `accent_override: Option<Rgb>`, `log_level`. |
 | `AppConfig::config_file` | `pub fn() -> PathBuf` | `--config` o `config_dir()/romaslator.json`. |
@@ -46,8 +46,9 @@ Declaraciones públicas: `config`, `emulation`, `frameskip`, `html_wallpaper`, `
 |---|---|---|
 | `Rgb` | `struct Rgb(pub u8, pub u8, pub u8)` | `color(self) -> egui::Color32`; `alpha(self, a: u8) -> egui::Color32` premultiplicado. |
 | `Palette` | `struct` | 11 slots editables: `name`, `window_bg`, `panel_bg`, `card_bg`, `menu_accent`, `button_bg`, `selected_bg`, `text`, `muted_text`, `border`, `glow`. |
-| `Palette::presets` | `pub fn() -> Vec<Palette>` | 5 paletas boscosas: *Bosque Profundo*, *Musgo y Roble*, *Claro del Bosque*, *Noche de Pinares*, *Helecho*. |
-| `Palette::default_forest` | `pub fn() -> Self` | Primera paleta (*Bosque Profundo*). |
+| `Palette::presets` | `pub fn() -> Vec<Palette>` | 6 paletas boscosas: *Pino Mate* (predeterminada), *Bosque Profundo*, *Musgo y Roble*, *Claro del Bosque*, *Noche de Pinares*, *Helecho*. |
+| `Palette::default_pine` | `pub fn() -> Self` | Primera paleta (*Pino Mate*): `window_bg [21,47,32]`, `panel_bg [27,56,39]`, `card_bg [34,66,46]`, `glow [152,212,162]`. |
+| `Palette::default_forest` | `pub fn() -> Self` | delega en `default_pine()`. |
 | `Palette::join` | `pub fn(&self, other: &Palette) -> Palette` | Combina nombre y slots de `other` sobre la base. |
 | `Palette::apply` | `pub fn(&self, ctx: &egui::Context)` | Construye `egui::Visuals` oscuro con colores del bosque, selección, botones, bordes y espaciado. |
 | `rgb_field` | `pub fn(ui: &mut egui::Ui, label: &str, value: &mut Rgb) -> bool` | Editor `color_edit_button_srgb` + hexadecimal; devuelve `true` si cambió. |
@@ -58,16 +59,18 @@ Declaraciones públicas: `config`, `emulation`, `frameskip`, `html_wallpaper`, `
 
 | Símbolo | Firma / tipo | Contrato |
 |---|---|---|
-| `MAX_W`, `MAX_H`, `MAX_GIF_FRAMES` | `const u32`, `const u32`, `const usize` | 1600, 1000, 120. |
-| `WallpaperKind` | `enum { Forest, Image, Gif, Html, None }` | `label(self) -> &'static str`. |
+| `PINE_RGB` | `const [u8; 3]` | `[25, 56, 38]`: verde pino mate uniforme del fondo predeterminado. |
+| `MAX_W`, `MAX_H`, `FOREST_MAX_W`, `FOREST_MAX_H`, `MAX_GIF_FRAMES` | `const u32`, `const u32`, `const u32`, `const u32`, `const usize` | 1600, 1000, 560, 360, 120. |
+| `WallpaperKind` | `enum { Pine, Forest, Image, Gif, Html, None }` | `label(self) -> &'static str`. |
 | `WallpaperFit` | `enum { Cover, Contain, Stretch, Tile }` | `label(self) -> &'static str`. |
-| `WallpaperAdjust` | `struct` | `opacity`, `blur`, `brightness`, `zoom`, `offset_x`, `offset_y`, `tint: Rgb`, `tint_strength`, `parallax`, `animation_speed`, `fit`, `animate_forest`. |
-| `WallpaperConfig` | `struct` | `kind`, `path: Option<PathBuf>`, `adjust`. Default: bosque procedimental animado. |
+| `WallpaperAdjust` | `struct` | `opacity`, `blur`, `brightness`, `zoom`, `offset_x`, `offset_y`, `tint: Rgb`, `tint_strength`, `parallax`, `animation_speed`, `fit`, `animate_forest`. Default: opacidad 1.0, tinte pino al 0 %, sin paralaje ni animación. |
+| `WallpaperConfig` | `struct` | `kind`, `path: Option<PathBuf>`, `adjust`. Default: `WallpaperKind::Pine` (pino mate). |
+| `render_pine` | `pub fn(w: u32, h: u32) -> RgbaImage` | Textura uniforme 8×8 de `PINE_RGB`, sin ruido ni animación. |
 | `WallpaperEngine` | `struct` | `texture`, `cache_key`, `gif_frames`, `gif_delays`, `gif_index`, `gif_timer`, `forest_clock`, `last_error`, `last_reload`, `source_mtime`. |
 | `WallpaperEngine::new` / `Default` | `pub fn() -> Self` | Motor sin textura cargada, `last_reload` hace 10 s. |
 | `WallpaperEngine::error` | `pub fn(&self) -> Option<&str>` | Último error de carga. |
 | `WallpaperEngine::invalidate` | `pub fn(&mut self)` | Limpia caché y frames GIF para recargar. |
-| `WallpaperEngine::paint` | `pub fn(&mut self, ctx: &egui::Context, rect: egui::Rect, cfg: &WallpaperConfig, dt: f32, pointer: Option<egui::Vec2>)` | Dibuja en `Order::Background`: anima GIF o bosque, detecta cambios por `mtime`/`cache_key`, aplica ajustes, paralaje y UV de zoom; en error hace fallback al bosque. |
+| `WallpaperEngine::paint` | `pub fn(&mut self, ctx: &egui::Context, rect: egui::Rect, cfg: &WallpaperConfig, dt: f32, pointer: Option<egui::Vec2>)` | Dibuja en `LayerId::background()` a pantalla completa: para `Pine` genera una textura 8×8 cacheada sin repaints, anima GIF o bosque a 4 Hz, detecta cambios por `mtime`/`cache_key`, aplica ajustes, paralaje y UV de zoom; en error hace fallback al bosque. |
 | `load_source` | `fn(&mut self, cfg: &WallpaperConfig, target: (u32, u32)) -> Result<RgbaImage, String>` | Despacha bosque, imagen/GIF/HTML; recarga HTML vía `render_html_wallpaper`. |
 | `load_gif` | `fn(&mut self, path: &PathBuf, target: (u32, u32)) -> Result<RgbaImage, String>` | Decodifica hasta 120 frames con `gif::DecodeOptions` y sus retardos. |
 | `fit_dimensions` | `fn(w: u32, h: u32, max_w: u32, max_h: u32) -> (u32, u32)` | Escala manteniendo proporción sin ampliar. |
@@ -127,10 +130,10 @@ Declaraciones públicas: `config`, `emulation`, `frameskip`, `html_wallpaper`, `
 | Símbolo | Firma / tipo | Contrato |
 |---|---|---|
 | `MAX_SCAN_FILES` | `const usize = 20_000` | Tope de archivos por escaneo. |
-| `GameFormat` | `enum { Nsp, Xci, Nro, Nca, Other }` | `from_ext(&str) -> Self`; `label(self) -> &'static str`. |
+| `GameFormat` | `enum { Nsp, Xci, Nro, Nca, Nup, Other }` | `from_ext(&str) -> Self`; `label(self) -> &'static str` (`Nup` → `NUP (Lichii)`). |
 | `PerGameSettings` | `struct` | `enabled_addons`, `frameskip_override`, `resolution_scale_override`, `compatibility`, `notes`. |
 | `GameEntry` | `struct` | `title_id`, `title`, `path`, `format`, `size_bytes`, `publisher`, `version`, `playtime_minutes`, `last_played`, `favorite`, `per_game`, `cover_path`, `detected_container`. |
-| `GameEntry::from_path` | `pub fn(path: &Path) -> Self` | Extrae título limpio, `title_id` de 16 hexadecimales o hash estable `CUSTOM-*`, versión `[v…]`, magic de cabecera y carátula `<TITLE_ID>.jpg/png`. |
+| `GameEntry::from_path` | `pub fn(path: &Path) -> Self` | Extrae título limpio, `title_id` de 16 hexadecimales o `resolve_lichii_title_id` (mapa Lichii), si no hash estable `CUSTOM-*`, versión `[v…]`, magic de cabecera (`NUP` incluido) y carátula `<TITLE_ID>.jpg/png`. |
 | `GameEntry::size_label` | `pub fn(&self) -> String` | `"X.XX GB"` o `"X.X MB"`. |
 | `clean_title`, `extract_title_id`, `extract_bracket`, `stable_hash`, `inspect_magic`, `find_cover` | helpers privados | Normalización de nombres `Title [ID] [v1.0]`, detección de magic `PFS0`/`HFS0`/`XCI`/`NRO`/`NCA`, búsqueda de portada. |
 | `Library` | `struct` | `games: Vec<GameEntry>`, `addons: HashMap<String, Vec<String>>`. |
@@ -212,6 +215,8 @@ Declaraciones públicas: `config`, `emulation`, `frameskip`, `html_wallpaper`, `
 | Símbolo | Firma / tipo | Contrato |
 |---|---|---|
 | `AppTab` | `enum` (7) | `Library`, `AdvancedGraphics`, `Appearance`, `ModStore`, `System`, `Import`, `Logs`; `label(self)`. |
+| `LibraryFilter` | `enum` (3) | `All`, `Favorites`, `Recent`; `label(self) -> &'static str`. |
+| `LibraryView` | `enum` (2) | `Grid`, `List`: portadas 2:3 o filas compactas. |
 | `RomaslatorApp` | `struct` | Estado compartido de la UI (24 campos): `cfg`, `library`, `mod_store`, `wallpaper_engine`, `session`, `tab`, filtros, selección, asistentes, banderas de guardado y `frame_watch`. |
 | `new` | `pub fn(cc: &eframe::CreationContext<'_>, config_path: Option<PathBuf>) -> Self` | Aplica `--config`, carga y valida estado, escanea biblioteca, aplica paleta, prepara asistente de importación. |
 | `push_log` | `pub fn(&mut self, line: LogLine)` | Añade a la sesión activa o refleja en `status_message`. |
@@ -220,17 +225,21 @@ Declaraciones públicas: `config`, `emulation`, `frameskip`, `html_wallpaper`, `
 | `filtered_games` | `pub fn(&self) -> Vec<usize>` | Índices de juegos que coinciden con `search` por título o `title_id`. |
 | `launch_selected`, `stop_session` | `pub fn(&mut self)` | Inician `EmulationSession::start` con `mod_store.effective_paths` y abrir *Registros*, o detienen la sesión. |
 | `header_card`, `header_card_static`, `section_title`, `section_title_static` | `pub fn` | Tarjetas y títulos de sección con la paleta activa; las variantes `_static` permiten dibujar sin `&self`. |
-| `eframe::App::logic` | `fn(&mut self, ctx, frame)` | Reloj de frames, `session.tick`, repaints de GIF/bosque/sesión, autoguardado a los 2 s. |
-| `eframe::App::ui` | `fn(&mut self, ui, frame)` | Aplica tema, pinta fondo, barra superior, despacha pestaña y modales. |
+| `eframe::App::logic` | `fn(&mut self, ctx, frame)` | Reloj de frames, `session.tick`, repaints de GIF/bosque/sesión, autoguardado a los 2 s y cómputo de tiempo jugado cada 30 s. |
+| `eframe::App::ui` | `fn(&mut self, ui, frame)` | Aplica tema, pinta fondo en `ctx.content_rect()`, barra de menús/toolbar, panel lateral, despacha vista y modales. |
 
 ## Vistas `src/ui/`
 
 | Archivo | Función | Contrato |
 |---|---|---|
-| `menu_bar.rs` | `draw_menu_bar(&mut self, root: &mut egui::Ui)` | Panel superior con 7 pestañas, FPS, acciones Pausa/Reanudar/Detener y línea de estado. |
-| `library_view.rs` | `draw_library(&mut self, ui)` | Buscador, cuadrícula de carátulas, selección y acciones rápidas. |
-| | `draw_game_details(&mut self, ui)` | Favorito, lanzar, abrir carpetas, override de resolución, addons y notas por juego. |
-| | `truncate(&str, usize) -> String`, `ctx_texture(&egui::Context, &str, image::RgbaImage) -> egui::TextureHandle`, `open_in_explorer(&Path) -> Result<(), String>` | Utilidades de texto, textura de carátula y `explorer`/`xdg-open`. |
+| `menu_bar.rs` | `draw_menu_bar(&mut self, root: &mut egui::Ui)` | `egui::MenuBar` (`Archivo`, `Emulación`, `Ver`, `Herramientas`, `Ayuda`), toolbar configurable, FPS, acciones de sesión. |
+| | `draw_sidebar(&mut self, ui)` | Panel lateral estilo Lichii: filtros con contadores, raíces de juegos, modo de consola, herramientas, guardados Lichii y autoload. |
+| | `draw_status_bar(&mut self, root)` | Línea de estado: mensaje, frame-skip, FPS, mods y juegos. |
+| | `add_games_dialog`, `rescan_library`, `restore_pine_theme` | Diálogo de juegos (`nsp/xci/nro/nca/nup`), reescaneo y restauración del tema pino mate. |
+| `library_view.rs` | `draw_library(&mut self, ui)` | Cabecera de filtro, cuadrícula/lista con scroll limitado y panel de detalles fijo abajo. |
+| | `draw_library_grid`, `draw_library_list`, `game_context_menu` | Portadas 2:3 con `cover_texture` cacheada, filas compactas y menú contextual (iniciar, favorito, guardados, mods, carpeta, informe). |
+| | `draw_game_details(&mut self, ui)` | Favorito, lanzar, abrir carpetas de Lichii, override de resolución, addons y notas por juego. |
+| | `cover_texture`, `truncate(&str, usize) -> String`, `open_in_explorer(&Path) -> Result<(), String>` | Caché de texturas por `title_id:ruta`, recorte de texto y `explorer`/`xdg-open`. |
 | `advanced_graphics.rs` | `draw_advanced_graphics(&mut self, ui)` | Cabecera con *Restablecer gráficos* y *Aplicar recomendados*, y tres secciones. |
 | | `apply_recommended_graphics(&mut self)` | Restaura perfil recomendado incluyendo `FrameSkipConfig::default()`. |
 | | `draw_frameskip_section(&mut self, ui)` | **Frame-skip genérico global**: modo, activar, target FPS, suelo, máximo, histeresis, ventana, rachas, spike boost, compensación, aprendizaje, guardia de entrada y telemetría. |

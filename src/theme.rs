@@ -35,6 +35,19 @@ impl Palette {
     pub fn presets() -> Vec<Palette> {
         vec![
             Palette {
+                name: "Pino Mate".into(),
+                window_bg: Rgb(21, 47, 32),
+                panel_bg: Rgb(27, 56, 39),
+                card_bg: Rgb(34, 66, 46),
+                menu_accent: Rgb(124, 186, 138),
+                button_bg: Rgb(43, 86, 58),
+                selected_bg: Rgb(60, 116, 78),
+                text: Rgb(230, 244, 232),
+                muted_text: Rgb(156, 190, 164),
+                border: Rgb(72, 118, 84),
+                glow: Rgb(152, 212, 162),
+            },
+            Palette {
                 name: "Bosque Profundo".into(),
                 window_bg: Rgb(10, 24, 18),
                 panel_bg: Rgb(16, 36, 27),
@@ -102,8 +115,12 @@ impl Palette {
         ]
     }
 
-    pub fn default_forest() -> Self {
+    pub fn default_pine() -> Self {
         Self::presets().remove(0)
+    }
+
+    pub fn default_forest() -> Self {
+        Self::default_pine()
     }
 
     pub fn join(&self, other: &Palette) -> Palette {

@@ -22,10 +22,10 @@ Además se inspeccionaron los datos locales de Olivia en `C:\Users\Om ar\Desktop
 
 | Subsistema Lichii | Implementación en Romaslator | Archivo |
 |---|---|---|
-| Frontend Qt (C++) | Frontend nativo `eframe`/`egui` 0.38 sobre `glow` (OpenGL), sin dependencia de Qt ni Vulkan SDK para compilar | `src/ui/*`, `src/main.rs` |
-| Asistente de primer arranque / perfil de usuario | Asistente de importación de perfiles (`KeepOldData`, `Move`, `Link`, `StartFresh`) con detección de 5 emuladores y recuperación de importación interrumpida | `src/import.rs`, `src/ui/import_view.rs` |
+| Frontend Qt (C++) | Frontend nativo `eframe`/`egui` 0.38 sobre `glow` (OpenGL), sin dependencia de Qt ni Vulkan SDK para compilar; distribución estilo Lichii con `egui::MenuBar`, toolbar, barra lateral, cuadrícula de portadas 2:3 y panel de detalles fijo | `src/ui/*`, `src/main.rs` |
+| Asistente de primer arranque / perfil de usuario | Asistente de importación de perfiles (`KeepOldData`, `Move`, `Link`, `StartFresh`) con detección de 5 emuladores, adopción automática del perfil Lichii en `%APPDATA%` y recuperación de importación interrumpida | `src/import.rs`, `src/ui/import_view.rs` |
 | Paridad de CLI | `CliArgs` con los 11 flags documentados, validación de puerto 1..65535 e índice de usuario | `src/emulation.rs`, `src/main.rs` |
-| Biblioteca NSP / XCI / NRO / NCA | `Library::scan_roots` acotado a 20 000 archivos, detección de magic `PFS0`/`HFS0`/`XCI`/`NRO`/`NCA`, `title_id` o hash `CUSTOM-*`, carátulas `<TITLE_ID>.jpg/png`, favoritos y overrides | `src/library.rs`, `src/ui/library_view.rs` |
+| Biblioteca NSP / XCI / NRO / NCA / **NUP** | `Library::scan_roots` acotado a 20 000 archivos, detección de magic `PFS0`/`HFS0`/`XCI`/`NRO`/`NCA`/`NUP`, `title_id` de 16 hexadecimales o `resolve_lichii_title_id` sobre el perfil Lichii (con fallback `CUSTOM-*`), carátulas `<TITLE_ID>.jpg/png`, favoritos y overrides | `src/library.rs`, `src/ui/library_view.rs` |
 | Gráficos: escalado, upscaler, AA, filtros, anisotropía, HDR, cachés | `GraphicsConfig` (22 campos) y vistas *Gráficos avanzados* / *Sistema y controles*; *Aplicar recomendados* restaura el perfil sin tocar región ni idioma | `src/config.rs`, `src/ui/advanced_graphics.rs` |
 | *GPU thread split* / *NX2 boost* / *fastmem* | Flags persistentes en `GraphicsConfig` y `CoreSettings::write_descriptor`, listos para el núcleo externo; documentados en `TODO.md` con el diseño de `NX2_GPU_THREAD_SPLIT.md` | `src/config.rs`, `src/emulation.rs`, `TODO.md` |
 | Mods por juego + `sdmc` + frameworks | `ModStore` con catálogo JSON, ZIP atómico con SHA256, activado global/por `title_id`, y `effective_paths` que incluye `mods_dir` y `load/<TITLE_ID>`; `sd_card_dir` en `PathConfig` para ARCropolis/Skyline | `src/mod_store.rs`, `assets/mod_catalog.json`, `src/config.rs` |
@@ -38,7 +38,7 @@ Además se inspeccionaron los datos locales de Olivia en `C:\Users\Om ar\Desktop
 ## Decisiones de adaptación
 
 1. **Rust + egui en lugar de C++ + Qt.** Elimina el ciclo de metadatos moc/uic y el enlace a Vulkan SDK, manteniendo un binario único y compilable con `cargo build --release`. El backend `glow` cubre la interfaz; el renderer Vulkan del núcleo de emulación se aísla en `romaslator-core.exe` y se documenta como trabajo pendiente.
-2. **Paleta verde bosque como identidad.** Cinco presets boscosos (*Bosque Profundo*, *Musgo y Roble*, *Claro del Bosque*, *Noche de Pinares*, *Helecho*) y 11 slots RGB editables en *Colores y fondos*. El color de acento del menú de selección es independiente del fondo para no perder contraste con wallpapers claros.
+2. **Pino mate como identidad y rendimiento.** Seis presets boscosos (*Pino Mate* predeterminado, *Bosque Profundo*, *Musgo y Roble*, *Claro del Bosque*, *Noche de Pinares*, *Helecho*) y 11 slots RGB editables en *Colores y fondos*. El fondo por defecto `WallpaperKind::Pine` pinta `PINE_RGB = [25, 56, 38]` desde una textura uniforme 8×8 cacheada en `LayerId::background()` a pantalla completa: sin animación, sin repaints periódicos y sin zonas sin pintar. El bosque procedimental queda como modo opcional a 560×360 y 4 Hz. El color de acento del menú de selección es independiente del fondo para no perder contraste con wallpapers claros.
 3. **Icono adaptado.** Se partió de la imagen pública indicada en el expediente (`assets/icon_source.jpg`, 350×350), se recortó al cuadrado y se enmarcó con borde verde bosque redondeado, generando `assets/romaslator.ico` (16/32/64/256/512) y los PNG sueltos; `assets/romaslator_256.png` se embebe en el ejecutable con `include_bytes!`.
 4. **Persistencia atómica y fail-closed.** `AppConfig::save` escribe `.json.tmp` y renombra; un JSON corrupto se respalda a `.json.bak` antes de restaurar defaults. Los mods se extraen en `.tmp_*` y solo se publican si toda la extracción y la verificación SHA256 pasan.
 5. **Frontera de proceso para el núcleo.** `CoreSettings` (40 campos) serializa un descriptor `cache/launch_<TITLE_ID>.json`. Si `romaslator-core.exe` está junto al ejecutable se lanza con `--descriptor`; si no, el arnés integrado mantiene ritmo, frame-skip y telemetría sin simular código de consola. Así el frontend queda terminado y verificable antes de integrar el JIT.
@@ -62,7 +62,8 @@ Además se inspeccionaron los datos locales de Olivia en `C:\Users\Om ar\Desktop
 
 `src/wallpaper.rs` y `src/html_wallpaper.rs` añaden cuatro modos más allá del tema plano:
 
-- **Bosque nativo procedimental** (`render_forest`), animado por defecto: cielo, bruma, disco solar, capas de árboles, hierba y motas en movimiento.
+- **Pino mate uniforme** (`render_pine`, `PINE_RGB = [25, 56, 38]`), activo por defecto: textura 8×8 sin animación ni coste por frame.
+- **Bosque nativo procedimental** (`render_forest`), opcional: cielo, bruma, disco solar, capas de árboles, hierba y motas a 4 Hz sobre textura 560×360.
 - **Imagen** PNG/JPEG/WebP/BMP, **GIF animado** hasta 120 fotogramas con retardos por frame, y **HTML/CSS/SVG local** (`assets/wallpaper_forest.html`).
 - El rasterizador HTML interpreta variables `--*`, `background-color`, `linear-gradient`, `radial-gradient`, `url()`, `<img src>` y `<rect>`/`<circle>`/`<ellipse>` con rellenos sólidos; ignora URLs externas y limita la textura a 2048×2048.
 - Ajustes completos: opacidad, desenfoque de caja, brillo, zoom, offset X/Y, tinte + intensidad, paralaje con el puntero, velocidad de animación y *Cover / Contain / Stretch / Tile*. Caché invalidada por `mtime`.
