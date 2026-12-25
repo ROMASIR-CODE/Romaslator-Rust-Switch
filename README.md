@@ -204,7 +204,7 @@ romaslator/
 
 ## 12. Asistencia de IA
 
-El desarrollo de Romaslator contó con asistencia del modelo **Big Pickle** en tareas delimitadas de arquitectura, implementación, depuración, verificación y documentación. La enumeración detallada de los módulos, decisiones, incidencias resueltas y pruebas asociadas consta en [`docs/ASISTENCIA_IA.md`](docs/ASISTENCIA_IA.md). La revisión técnica, las decisiones de alcance y la validación sobre ejecuciones reales corresponden al autor del proyecto.
+El desarrollo de Romaslator contó con asistencia del modelo **Big Pickle** en tareas delimitadas de arquitectura, implementación, depuración, verificación y documentación. La enumeración detallada de los módulos, decisiones, incidencias resueltas y pruebas asociadas consta en [`docs/ASISTENCIA_IA.md`](docs/ASISTENCIA_IA.md). La planificación general y el proceso de ingeniería inversa fueron ideados por **Roma**, quien revisó la estructuración y el código, editó puntos concretos para mejorar el rendimiento del frontend Rust y ejecutó el bug testing completo sobre ejecuciones reales, además de la publicación.
 
 ## 13. Datos de usuario
 

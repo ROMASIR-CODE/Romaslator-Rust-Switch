@@ -40,7 +40,7 @@ Este inventario enumera la totalidad de archivos del repositorio, su función, s
 | `ARCHIVOS.md` | Este inventario |
 | `FUNCIONES.md` | Catálogo de constantes, structs, enums y funciones públicas por módulo con su contrato |
 | `INGENIERIA_INVERSA.md` | Análisis del comportamiento de referencia, mapa de rasgos, decisiones de adaptación y extras propios |
-| `ASISTENCIA_IA.md` | Declaración de uso del modelo Big Pickle y enumeración concreta de los puntos de intervención |
+| `ASISTENCIA_IA.md` | Declaración de asistencia de Big Pickle, enumeración de intervenciones y registro de la planificación, revisión, optimización y bug testing de Roma |
 | `screenshots/` | Diez capturas PNG validadas: `01_biblioteca`, `03_amiibo`, `04_graficos_avanzados`, `05_colores_y_fondos`, `06_mod_store`, `07_sistema_y_controles`, `08_importar_perfil`, `09_registros_y_sesion`, `10_benchmark`, `11_starfox_en_ejecucion` |
 
 ---

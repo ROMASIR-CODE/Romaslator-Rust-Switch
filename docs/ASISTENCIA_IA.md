@@ -2,9 +2,9 @@
 
 **Versión documentada:** 1.0.5 · **Modelo:** Big Pickle · **Alcance:** arquitectura, implementación, depuración, verificación y documentación de Romaslator
 
-El desarrollo de Romaslator contó con asistencia técnica del modelo **Big Pickle**, integrado en el entorno de trabajo del autor (`OpenCode`) durante las fases de análisis del núcleo de referencia, diseño del frontend Rust, resolución de incidencias, generación de documentación y preparación de la release `v1.0.5`. La autoría, la revisión de decisiones de alcance, las pruebas sobre ejecuciones reales y la publicación corresponden a **Roma `<roma@users.noreply.github.com>`**.
+El desarrollo de Romaslator contó con asistencia técnica del modelo **Big Pickle**, integrado en el entorno de trabajo del autor (`OpenCode`) durante las fases de análisis del núcleo de referencia, diseño del frontend Rust, resolución de incidencias, generación de documentación y preparación de la release `v1.0.5`. La autoría corresponde a **Roma `<roma@users.noreply.github.com>`**: ideó la planificación general y el proceso de ingeniería inversa, revisó la estructuración y el código del proyecto, editó puntos concretos del código para garantizar un mejor rendimiento del frontend Rust y ejecutó el bug testing completo sobre juegos y ejecuciones reales, además de la publicación.
 
-Este documento enumera los puntos concretos en los que intervino el modelo, las decisiones técnicas derivadas y la evidencia verificable en el repositorio. No se atribuye al modelo la totalidad del proyecto: el diseño general, la selección de funcionalidades, la validación en máquina real y el criterio de publicación son del autor.
+Este documento enumera los puntos concretos en los que intervino el modelo, las decisiones técnicas derivadas y la evidencia verificable en el repositorio. No se atribuye al modelo la totalidad del proyecto: la planificación y el proceso de ingeniería inversa, la selección de funcionalidades, la revisión de la estructuración y del código, las optimizaciones puntuales, el bug testing completo, la validación en máquina real y el criterio de publicación son del autor.
 
 ---
 
@@ -78,14 +78,16 @@ Este documento enumera los puntos concretos en los que intervino el modelo, las 
 
 ---
 
-## 10. Límites de la intervención y validación del autor
+## 10. Límites de la intervención, revisión del autor y bug testing
 
 | Actividad | Big Pickle | Autor (Roma) |
 |---|---|---|
-| Análisis de referencia y mapa de rasgos | Redacción y contraste con el código | Selección de alcance y validación en ejecución real |
-| Diseño e implementación Rust / egui | Borradores, módulos y resolución de incidencias | Revisión, integración y criterio de build |
-| Edición de INI, aislamiento, Win32 y WinHTTP | Implementación y depuración (reparse, `HTTP_QUERY_FLAG_NUMBER`, geometría) | Pruebas sobre juegos reales y entorno de destino |
+| Planificación general y proceso de ingeniería inversa | Análisis de referencia, contraste con el código y mapa de rasgos | **Ideación y dirección de la planificación y del proceso de ingeniería inversa**; selección de alcance y validación en ejecución real |
+| Estructuración y código Rust / egui | Borradores, módulos y resolución de incidencias | **Revisión de la estructuración y del código**, integración y criterio de build |
+| Rendimiento del frontend Rust | Implementación de los módulos y apoyo en la depuración | **Edición puntual de código para garantizar un mejor rendimiento del frontend Rust** (flujos por frame, carga de arte/banners, telemetría y coste de repintado) |
+| Edición de INI, aislamiento, Win32 y WinHTTP | Implementación y depuración (reparse, `HTTP_QUERY_FLAG_NUMBER`, geometría) | Revisión de decisiones, pruebas sobre juegos reales y entorno de destino |
+| Bug testing | Reproducción asistida de incidencias y comprobaciones automáticas | **Bug testing completo**: arranques reales, cierre de ventana, rutas de error, regresiones y validación de capturas en su máquina de pruebas |
 | Documentación y generación de catálogos | Redacción formal y extracción automatizada de firmas | Revisión de cifras, publicación y mantenimiento |
 | Release y verificación | Scripts de empaquetado y comprobación `cargo test` / `cargo build` | Tag, release, publicación y validación final |
 
-La verificación automática ejecutada sobre `v1.0.5` arroja `cargo test --offline` con **56/56 pruebas superadas**, `cargo check --all-targets` y `cargo build --release --offline` sin advertencias. Las comprobaciones funcionales sobre partidas reales y la validación de las capturas las realizó el autor en su máquina de pruebas.
+La verificación automática ejecutada sobre `v1.0.5` arroja `cargo test --offline` con **56/56 pruebas superadas**, `cargo check --all-targets` y `cargo build --release --offline` sin advertencias. La planificación y el proceso de ingeniería inversa, la revisión de la estructuración y del código, las ediciones puntuales de rendimiento del frontend Rust, el bug testing completo y la validación de partidas reales y capturas corresponden a **Roma**.
