@@ -1,4 +1,4 @@
-﻿use crate::icons::{self, Icon};
+use crate::icons::{self, Icon};
 use super::{library_view::open_in_explorer, RomaslatorApp};
 use crate::mod_store::{CatalogEntry, ModCatalog, ModCategory};
 use eframe::egui;

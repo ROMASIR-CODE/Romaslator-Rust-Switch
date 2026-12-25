@@ -59,9 +59,13 @@ pub struct ModCatalog {
     pub entries: Vec<CatalogEntry>,
 }
 
+fn strip_bom(s: &str) -> &str {
+    s.strip_prefix('\u{FEFF}').unwrap_or(s)
+}
+
 impl ModCatalog {
     pub fn bundled() -> Self {
-        serde_json::from_str(BUNDLED_CATALOG).unwrap_or_else(|_| Self {
+        serde_json::from_str(strip_bom(BUNDLED_CATALOG)).unwrap_or_else(|_| Self {
             schema: 1,
             updated: String::new(),
             entries: Vec::new(),
@@ -69,8 +73,8 @@ impl ModCatalog {
     }
 
     pub fn from_file(path: &Path) -> Result<Self, String> {
-        let text = std::fs::read_to_string(path).map_err(|e| format!("Catálogo: {e}"))?;
-        serde_json::from_str(&text).map_err(|e| format!("Catálogo JSON inválido: {e}"))
+        let text = std::fs::read_to_string(path).map_err(|e| format!("Catalogo: {e}"))?;
+        serde_json::from_str(strip_bom(&text)).map_err(|e| format!("Catalogo JSON invalido: {e}"))
     }
 
     pub fn entries_for(&self, title_id: &str) -> Vec<&CatalogEntry> {
