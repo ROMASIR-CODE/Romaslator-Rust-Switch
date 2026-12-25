@@ -215,7 +215,7 @@ impl RomaslatorApp {
                             .inner_margin(egui::Margin::same(6))
                             .show(ui, |ui| {
                                 ui.set_width(136.0);
-                                let (rect, _) = ui.allocate_exact_size(egui::vec2(136.0, 70.0), egui::Sense::hover());
+                                let (rect, thumb_resp) = ui.allocate_exact_size(egui::vec2(136.0, 70.0), egui::Sense::click());
                                 if let Some(handle) = self.preset_thumbnails.get(&key) {
                                     ui.painter().image(
                                         handle.id(),
@@ -225,21 +225,30 @@ impl RomaslatorApp {
                                     );
                                 }
                                 ui.add_space(4.0);
-                                let a = choice.palette.menu_accent.color();
-                                if icons::button(ui, Icon::Palette, &choice.name, if active { p.glow.color() } else { a }).clicked() {
-                                    chosen = Some(i);
-                                }
+                                let name_color = if active { p.glow.color() } else { p.text.color() };
+                                let name_resp = ui.add(
+                                    egui::Label::new(
+                                        egui::RichText::new(&choice.name).size(11.5).strong().color(name_color),
+                                    )
+                                    .sense(egui::Sense::click())
+                                    .truncate(),
+                                );
+                                ui.add_space(4.0);
                                 ui.horizontal(|ui| {
+                                    ui.spacing_mut().item_spacing.x = 4.0;
                                     for swatch in [
                                         choice.palette.menu_accent,
                                         choice.palette.button_bg,
                                         choice.palette.selected_bg,
                                         choice.palette.glow,
                                     ] {
-                                        let (r, _) = ui.allocate_exact_size(egui::vec2(22.0, 9.0), egui::Sense::hover());
-                                        ui.painter().rect_filled(r, egui::CornerRadius::same(3), swatch.color());
+                                        let (r, _) = ui.allocate_exact_size(egui::vec2(18.0, 8.0), egui::Sense::hover());
+                                        ui.painter().rect_filled(r, egui::CornerRadius::same(2), swatch.color());
                                     }
                                 });
+                                if thumb_resp.clicked() || name_resp.clicked() {
+                                    chosen = Some(i);
+                                }
                             });
                     }
                 });
@@ -248,7 +257,7 @@ impl RomaslatorApp {
         let max_offset = (out.content_size.x - out.inner_rect.width()).max(0.0);
         if max_offset > 1.0 {
             let mut pos = self.wallpaper_strip_scroll;
-            if ui.add(egui::Slider::new(&mut pos, 0.0..=max_offset).text("Deslizar fondos")).changed() {
+            if ui.add(egui::Slider::new(&mut pos, 0.0..=max_offset).text("Deslizar fondos").show_value(false)).changed() {
                 self.wallpaper_strip_scroll = pos;
             }
         }

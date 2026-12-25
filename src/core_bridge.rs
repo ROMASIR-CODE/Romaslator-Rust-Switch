@@ -804,6 +804,39 @@ pub fn toggle_game_fullscreen(_pid: u32) -> Option<[f32; 4]> {
     None
 }
 
+/// Keep the Romaslator window above the game window while the emulation bar is active.
+#[cfg(windows)]
+pub fn make_self_topmost() {
+    type Hwnd = *mut std::ffi::c_void;
+    type EnumProc = unsafe extern "system" fn(Hwnd, isize) -> i32;
+    #[link(name = "user32")]
+    extern "system" {
+        fn EnumWindows(lpEnumFunc: Option<EnumProc>, lParam: isize) -> i32;
+        fn GetWindowThreadProcessId(hWnd: Hwnd, lpdwProcessId: *mut u32) -> u32;
+        fn IsWindowVisible(hWnd: Hwnd) -> i32;
+        fn SetWindowPos(hWnd: Hwnd, hWndInsertAfter: Hwnd, X: i32, Y: i32, cx: i32, cy: i32, uFlags: u32) -> i32;
+    }
+    const HWND_TOPMOST: Hwnd = (-1isize) as Hwnd;
+    const SWP_NOMOVE: u32 = 0x0002;
+    const SWP_NOSIZE: u32 = 0x0001;
+    const SWP_NOACTIVATE: u32 = 0x0010;
+    struct State { pid: u32 }
+    unsafe extern "system" fn cb(hwnd: Hwnd, lparam: isize) -> i32 {
+        let state = &mut *(lparam as *mut State);
+        let mut owner = 0u32;
+        GetWindowThreadProcessId(hwnd, &mut owner);
+        if owner == state.pid && IsWindowVisible(hwnd) != 0 {
+            SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+        }
+        1
+    }
+    let mut state = State { pid: std::process::id() };
+    unsafe { EnumWindows(Some(cb), &mut state as *mut State as isize); }
+}
+
+#[cfg(not(windows))]
+pub fn make_self_topmost() {}
+
 #[cfg(windows)]
 pub fn reset_fullscreen_state() {
     GAME_FULLSCREEN.store(false, Ordering::Relaxed);
@@ -839,7 +872,7 @@ impl BootWatcher {
                 let interval = if std::time::Instant::now() < boot_end {
                     std::time::Duration::from_millis(20)
                 } else {
-                    std::time::Duration::from_millis(250)
+                    std::time::Duration::from_millis(80)
                 };
                 match rx.recv_timeout(interval) {
                     Ok(()) | Err(mpsc::RecvTimeoutError::Disconnected) => break,

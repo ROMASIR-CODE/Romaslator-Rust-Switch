@@ -50,6 +50,7 @@ impl RomaslatorApp {
         self.ctx.send_viewport_cmd(egui::ViewportCommand::MinInnerSize(egui::vec2(1.0, 1.0)));
         self.ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(egui::vec2(rect[2] / pp, height)));
         self.ctx.send_viewport_cmd(egui::ViewportCommand::OuterPosition(egui::pos2(rect[0] / pp, rect[1] / pp)));
+        crate::core_bridge::make_self_topmost();
     }
 
     /// Restore the normal opaque Romaslator menu window with the full library,
