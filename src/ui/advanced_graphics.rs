@@ -1,4 +1,4 @@
-//! Advanced Graphics: Lichii-equivalent renderer enhancements plus the
+//! Advanced Graphics: renderer enhancements plus the
 //! generic global adaptive frame-skip engine, tunable and live-monitored.
 
 use super::RomaslatorApp;
@@ -66,7 +66,8 @@ impl RomaslatorApp {
             .inner_margin(egui::Margin::same(12))
             .show(ui, |ui| {
                 ui.horizontal(|ui| {
-                    ui.label(egui::RichText::new("★ Frame-skip genérico global (adaptativo)").size(17.0).color(p.glow.color()).strong());
+                    crate::icons::icon(ui, crate::icons::Icon::Bolt, 17.0, p.glow.color());
+                    ui.label(egui::RichText::new("Frame-skip genérico global (adaptativo)").size(17.0).color(p.glow.color()).strong());
                     ui.label(egui::RichText::new("sin listas por juego · se adapta a cualquier título").small().color(p.muted_text.color()));
                 });
                 ui.label(egui::RichText::new(
@@ -203,7 +204,7 @@ impl RomaslatorApp {
 
     fn draw_enhancements_section(&mut self, ui: &mut egui::Ui) {
         let p = self.active_palette().clone();
-        self.section_title(ui, "Rendimiento, cachés y compatibilidad (Lichii / Eden)");
+        self.section_title(ui, "Rendimiento, cachés y compatibilidad");
         let g = &mut self.cfg.graphics;
         let mut dirty = false;
         dirty |= ui.checkbox(&mut g.gpu_thread_split, "Dividir hilo GPU (front / back · NX2_GPU_THREAD_SPLIT)").changed();

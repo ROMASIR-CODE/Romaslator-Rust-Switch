@@ -5,9 +5,11 @@ pub mod advanced_graphics;
 pub mod appearance_view;
 pub mod import_view;
 pub mod library_view;
+pub mod amiibo_view;
 pub mod logs_view;
 pub mod menu_bar;
 pub mod mod_store_view;
+pub mod options_view;
 pub mod system_view;
 
 use crate::config::AppConfig;
@@ -24,6 +26,8 @@ use std::time::Duration;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AppTab {
     Library,
+    Options,
+    Amiibo,
     AdvancedGraphics,
     Appearance,
     ModStore,
@@ -55,7 +59,9 @@ impl LibraryFilter {
     }
 }
 
-pub const OPTION_TABS: [AppTab; 6] = [
+pub const OPTION_TABS: [AppTab; 8] = [
+    AppTab::Options,
+    AppTab::Amiibo,
     AppTab::AdvancedGraphics,
     AppTab::Appearance,
     AppTab::ModStore,
@@ -68,6 +74,8 @@ impl AppTab {
     pub fn label(self) -> &'static str {
         match self {
             Self::Library => "Biblioteca",
+            Self::Options => "Opciones del emulador",
+            Self::Amiibo => "Amiibo",
             Self::AdvancedGraphics => "Gráficos avanzados",
             Self::Appearance => "Colores y fondos",
             Self::ModStore => "Mod Store",
@@ -116,6 +124,12 @@ pub struct RomaslatorApp {
     pub active_root: Option<std::path::PathBuf>,
     pub cover_cache: HashMap<String, egui::TextureHandle>,
     pub cli_args: CliArgs,
+    pub options_search: String,
+    pub options_section: usize,
+    pub options_player: usize,
+    pub amiibo_selected: Option<String>,
+    pub window_hidden_for_game: bool,
+    pub ctx: egui::Context,
 }
 
 impl RomaslatorApp {
@@ -124,6 +138,7 @@ impl RomaslatorApp {
             crate::config::set_config_override(path);
         }
         let mut cfg = AppConfig::load();
+        cfg.sync_core_options();
         cfg.ensure_directories();
         let adopted = crate::import::auto_adopt_lichii(&mut cfg);
         cfg.theme.palette.apply(&cc.egui_ctx);
@@ -149,7 +164,7 @@ impl RomaslatorApp {
             selected_game: None,
             status_message: match adopted {
                 Some(ref rec) => format!(
-                    "Perfil Lichii integrado · {} archivos · {} juegos indexados",
+                    "Perfil importado · {} archivos · {} juegos indexados",
                     rec.copied_files, scanned
                 ),
                 None => format!("Romaslator listo · {scanned} juegos indexados"),
@@ -178,6 +193,12 @@ impl RomaslatorApp {
             active_root: None,
             cover_cache: HashMap::new(),
             cli_args: CliArgs::parse(),
+            options_search: String::new(),
+            options_section: 0,
+            options_player: 0,
+            amiibo_selected: None,
+            window_hidden_for_game: false,
+            ctx: cc.egui_ctx.clone(),
         };
         app.push_log(LogLine::info("Romaslator inicializado"));
         if let Some(rec) = adopted {
@@ -278,9 +299,23 @@ impl RomaslatorApp {
             entry.last_played = Some(chrono::Utc::now());
         }
         let _ = self.library.save();
-        self.status_message = format!("Lanzado: {title}");
+        self.status_message = format!("Lanzado en pantalla completa: {title}");
+        let hide = session.settings.hide_window_on_launch && session.state == SessionState::Running;
         self.session = Some(session);
-        self.tab = AppTab::Logs;
+        if hide {
+            self.ctx.send_viewport_cmd(egui::ViewportCommand::Visible(false));
+            self.window_hidden_for_game = true;
+        }
+    }
+
+    /// Restore the Romaslator window as soon as the game process exits.
+    fn sync_game_window(&mut self) {
+        let running = self.session.as_ref().is_some_and(EmulationSession::core_running);
+        if !running && self.window_hidden_for_game {
+            self.ctx.send_viewport_cmd(egui::ViewportCommand::Visible(true));
+            self.ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
+            self.window_hidden_for_game = false;
+        }
     }
 
     pub fn stop_session(&mut self) {
@@ -288,6 +323,7 @@ impl RomaslatorApp {
             s.stop();
             self.status_message = "Sesión detenida".into();
         }
+        self.sync_game_window();
     }
 
     pub fn header_card(&self, ui: &mut egui::Ui, title: &str, subtitle: &str) {
@@ -355,10 +391,10 @@ impl RomaslatorApp {
             .inner_margin(egui::Margin::symmetric(10, 6))
             .show(ui, |ui| {
                 ui.horizontal(|ui| {
-                    if ui.button("◀").on_hover_text("Sección anterior (Alt+←)").clicked() {
+                    if crate::icons::icon_only_button(ui, crate::icons::Icon::ArrowLeft, "Sección anterior (Alt+Izquierda)", p.menu_accent.color(), 26.0).clicked() {
                         self.cycle_option(-1);
                     }
-                    if ui.button("▶").on_hover_text("Sección siguiente (Alt+→)").clicked() {
+                    if crate::icons::icon_only_button(ui, crate::icons::Icon::ArrowRight, "Sección siguiente (Alt+Derecha)", p.menu_accent.color(), 26.0).clicked() {
                         self.cycle_option(1);
                     }
                     ui.add_space(4.0);
@@ -373,10 +409,10 @@ impl RomaslatorApp {
                         .strong(),
                     );
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if ui.button("← Salir a la biblioteca").on_hover_text("Salir de opciones (Esc)").clicked() {
+                        if crate::icons::icon_button(ui, crate::icons::Icon::Back, "Salir a la biblioteca", p.menu_accent.color()).on_hover_text("Salir de opciones (Esc)").clicked() {
                             self.go_back();
                         }
-                        ui.label(egui::RichText::new("Esc = volver · Alt+←/→ = cambiar sección").small().color(p.muted_text.color()));
+                        ui.label(egui::RichText::new("Esc = volver · Alt+Izq/Der = cambiar sección").small().color(p.muted_text.color()));
                     });
                 });
             });
@@ -399,6 +435,10 @@ impl eframe::App for RomaslatorApp {
                 ctx.request_repaint_after(Duration::from_millis(16));
             }
         }
+        if self.window_hidden_for_game {
+            ctx.request_repaint_after(Duration::from_millis(250));
+        }
+        self.sync_game_window();
         if self.cfg.theme.wallpaper.kind == crate::wallpaper::WallpaperKind::Gif {
             ctx.request_repaint_after(Duration::from_millis(66));
         } else if self.cfg.theme.wallpaper.kind == crate::wallpaper::WallpaperKind::Forest
@@ -458,6 +498,8 @@ impl eframe::App for RomaslatorApp {
             self.draw_options_nav(ui);
             match self.tab {
                 AppTab::Library => self.draw_library(ui),
+                AppTab::Options => self.draw_options(ui),
+                AppTab::Amiibo => self.draw_amiibo(ui),
                 AppTab::AdvancedGraphics => self.draw_advanced_graphics(ui),
                 AppTab::Appearance => self.draw_appearance(ui),
                 AppTab::ModStore => self.draw_mod_store(ui),

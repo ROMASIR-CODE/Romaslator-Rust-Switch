@@ -52,7 +52,6 @@ fn main() -> eframe::Result<()> {
             .with_title("Romaslator — Switch / Switch 2")
             .with_inner_size([1280.0, 800.0])
             .with_min_inner_size([900.0, 600.0])
-            .with_fullscreen(args.fullscreen)
             .with_icon(icon.unwrap_or_else(|| {
                 std::sync::Arc::new(egui::IconData {
                     rgba: vec![18, 52, 34, 255],

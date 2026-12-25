@@ -192,7 +192,7 @@ pub fn resolve_lichii_title_id(stem: &str) -> Option<String> {
 fn inspect_magic(path: &Path) -> String {
     let mut buf = [0u8; 8];
     match std::fs::File::open(path).and_then(|mut f| std::io::Read::read(&mut f, &mut buf)) {
-        Ok(4..) if buf.starts_with(b"NUP") => "NUP (Lichii)".into(),
+        Ok(4..) if buf.starts_with(b"NUP") => "NUP".into(),
         Ok(4..) => match &buf[0..4] {
             b"PFS0" => "PFS0 (NSP)".into(),
             b"HFS0" => "HFS0".into(),
@@ -389,7 +389,7 @@ mod tests {
         assert!(is_supported_ext("nup"));
         let p = std::env::temp_dir().join(format!("romaslator_nup_magic_{}.nup", std::process::id()));
         std::fs::write(&p, b"NUP\x01\x80\x00\x01\x00\x80\x00").unwrap();
-        assert_eq!(inspect_magic(&p), "NUP (Lichii)");
+        assert_eq!(inspect_magic(&p), "NUP");
         let _ = std::fs::remove_file(&p);
     }
 

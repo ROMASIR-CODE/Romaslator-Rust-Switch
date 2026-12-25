@@ -1,9 +1,11 @@
-//! Bridge to the native Switch 1 / Switch 2 emulation core (Lichii `eden-cli.exe`).
+//! Bridge to the native Switch 1 / Switch 2 emulation core.
 //!
-//! Romaslator owns the library, UI, themes, wallpapers, Mod Store, profile import
-//! and adaptive frame-skip telemetry. Guest CPU/GPU execution is delegated to a
-//! real core process launched with `-c <generated ini> -g <game>`, where the INI
-//! merges Lichii's global profile, Romaslator's settings and per-title overrides.
+//! Romaslator owns the library, UI, themes, wallpapers, Mod Store, profile import,
+//! full option catalogue, Amiibo vault and adaptive frame-skip telemetry. Guest
+//! CPU/GPU execution is delegated to a core process launched with
+//! `-c <generated ini> -g <game> -f`, where the INI merges the imported global
+//! profile, Romaslator's settings, the full option catalogue and per-title
+//! overrides.
 
 use crate::config::config_dir;
 use crate::emulation::{CliArgs, CoreSettings};
@@ -21,7 +23,7 @@ pub fn find_core(core_executable: Option<&Path>) -> Option<PathBuf> {
     }
     if let Ok(exe) = std::env::current_exe() {
         if let Some(dir) = exe.parent() {
-            for name in ["eden-cli.exe", "romaslator-core.exe", "lichii.exe"] {
+            for name in ["romaslator-core.exe", "eden-cli.exe"] {
                 candidates.push(dir.join(name));
             }
         }
@@ -30,7 +32,6 @@ pub fn find_core(core_executable: Option<&Path>) -> Option<PathBuf> {
         candidates.push(home.join("Games/Switch/eden-cli.exe"));
     }
     candidates.push(PathBuf::from(r"C:\Games\Switch\eden-cli.exe"));
-    candidates.push(PathBuf::from(r"C:\Games\Switch\lichii.exe"));
     if let Some(pf) = std::env::var_os("ProgramFiles") {
         let pf = PathBuf::from(pf);
         candidates.push(pf.join("Lichii/eden-cli.exe"));
@@ -56,9 +57,9 @@ fn read_ini_lines(path: &Path) -> Option<Vec<String>> {
     })
 }
 
-/// Start from Lichii's full `sdl2-config.ini` and overlay every effective key in
+/// Start from the imported `sdl2-config.ini` and overlay every effective key in
 /// `qt-config.ini` so all GUI-configured settings carry into the native core.
-fn base_config_lines() -> Vec<String> {
+pub fn base_config_lines() -> Vec<String> {
     let mut paths: Vec<PathBuf> = Vec::new();
     if let Some(l) = lichii_profile_dir() {
         paths.push(l.join("config/sdl2-config.ini"));
@@ -233,8 +234,8 @@ fn forward_slashes(p: &Path) -> String {
     p.to_string_lossy().replace('\\', "/")
 }
 
-/// Generate the core INI that merges Lichii's profile, Romaslator's global
-/// settings and the title's custom overrides into one launch configuration.
+/// Generate the core INI that merges the imported profile, Romaslator's global
+/// settings, the full option catalogue and the title's custom overrides.
 pub fn write_core_config(settings: &CoreSettings) -> Result<PathBuf, String> {
     let mut lines = base_config_lines();
 
@@ -257,7 +258,7 @@ pub fn write_core_config(settings: &CoreSettings) -> Result<PathBuf, String> {
     if let Some(aa) = aa_id(&settings.anti_aliasing) {
         set_ini_value(&mut lines, "Renderer", "anti_aliasing", &aa.to_string());
     }
-    // Internal resolution scale: Lichii uses an integer preset index. Keep the
+    // Internal resolution scale: the core uses an integer preset index. Keep the
     // profile's `resolution_setup` for 1x/Auto and map the common ratios.
     match settings.resolution_scale {
         x if (x - 0.5).abs() < 0.01 => set_ini_value(&mut lines, "Renderer", "resolution_setup", "0"),
@@ -294,8 +295,8 @@ pub fn write_core_config(settings: &CoreSettings) -> Result<PathBuf, String> {
     set_ini_value(&mut lines, "System", "region_index", &map_region(&settings.region).to_string());
     set_ini_value(&mut lines, "System", "current_user", "0");
 
-    // Reuse Lichii's NAND/load/dump folders when present so saves and installed
-    // DLC are shared with the profile killywilly already has.
+    // Reuse the imported NAND/load/dump folders when present so saves and
+    // installed DLC stay available.
     let profile = lichii_profile_dir();
     let shared = |name: &str, fallback: PathBuf| -> String {
         let path = profile
@@ -314,7 +315,36 @@ pub fn write_core_config(settings: &CoreSettings) -> Result<PathBuf, String> {
     set_ini_value(&mut lines, "Data%20Storage", "use_virtual_sd", "true");
     set_ini_value(&mut lines, "Data%20Storage", "ext_content_from_game_dirs", "true");
 
+    // Explicitly edited options win over global Romaslator settings.
+    crate::options::apply_options(&mut lines, &settings.core_options);
+
+    // Direct fullscreen launch: no window chrome, no prompt, no extra frontend.
+    set_ini_value(&mut lines, "Renderer", "fullscreen_mode", "1");
+    set_ini_value(&mut lines, "UI", "fullscreen", "true");
+    set_ini_value(&mut lines, "UI", "showConsole", "false");
+    set_ini_value(&mut lines, "UI", "show_fullscreen_hint", "false");
+    set_ini_value(&mut lines, "UI", "pauseWhenInBackground", "false");
+
+    // Amiibo: mirror the mounted NTAG215 dump where the core scans for tags and
+    // apply the random-ID switch from the Amiibo panel.
+    set_ini_value(&mut lines, "Controls", "random_amiibo_id", &settings.random_amiibo_id.to_string());
+    if let Some(mounted) = settings.amiibo_mount.as_ref().and_then(|p| std::fs::read(p).ok()) {
+        if let Some(profile) = lichii_profile_dir() {
+            let target = profile.join("amiibo");
+            if std::fs::create_dir_all(&target).is_ok() {
+                let _ = std::fs::write(target.join("amiibo.bin"), &mounted);
+            }
+        }
+    } else if let Some(profile) = lichii_profile_dir() {
+        let _ = std::fs::remove_file(profile.join("amiibo/amiibo.bin"));
+    }
+
     let overrides = apply_title_overrides(&mut lines, &settings.title_id);
+    if settings.launch_fullscreen {
+        set_ini_value(&mut lines, "Renderer", "fullscreen_mode", "1");
+        set_ini_value(&mut lines, "UI", "fullscreen", "true");
+    }
+
     if let Some(port) = settings.debug_port {
         set_ini_value(&mut lines, "Debugging", "use_gdbstub", "true");
         set_ini_value(&mut lines, "Debugging", "gdbstub_port", &port.to_string());
@@ -326,12 +356,80 @@ pub fn write_core_config(settings: &CoreSettings) -> Result<PathBuf, String> {
     set_ini_value(&mut lines, "Romaslator", "console_mode", settings.console_mode.label());
     set_ini_value(&mut lines, "Romaslator", "upscaler", settings.upscaler.label());
     set_ini_value(&mut lines, "Romaslator", "frame_skip", settings.frameskip_mode.label());
-    set_ini_value(&mut lines, "Romaslator", "lichii_overrides", &overrides.to_string());
+    set_ini_value(&mut lines, "Romaslator", "title_overrides", &overrides.to_string());
 
     std::fs::create_dir_all(&settings.cache_dir).map_err(|e| e.to_string())?;
     let path = settings.cache_dir.join("romaslator-core.ini");
     std::fs::write(&path, lines.join("\r\n") + "\r\n").map_err(|e| e.to_string())?;
     Ok(path)
+}
+
+/// Rewrite the visible game window title so no third-party brand appears on screen.
+/// The core refreshes its caption with live FPS, so callers re-apply while running.
+#[cfg(windows)]
+pub fn retitle_core_window(pid: u32, title: &str) -> bool {
+    use std::ffi::{c_int, c_void};
+    use std::os::windows::ffi::OsStrExt;
+
+    type Hwnd = *mut c_void;
+    type EnumProc = unsafe extern "system" fn(Hwnd, isize) -> i32;
+
+    #[link(name = "user32")]
+    extern "system" {
+        fn EnumWindows(lpEnumFunc: Option<EnumProc>, lParam: isize) -> i32;
+        fn GetWindowThreadProcessId(hWnd: Hwnd, lpdwProcessId: *mut u32) -> u32;
+        fn IsWindowVisible(hWnd: Hwnd) -> i32;
+        fn GetWindowTextW(hWnd: Hwnd, lpString: *mut u16, nMaxCount: c_int) -> c_int;
+        fn SetWindowTextW(hWnd: Hwnd, lpString: *const u16) -> i32;
+    }
+
+    struct State {
+        pid: u32,
+        wide: Vec<u16>,
+        done: bool,
+    }
+
+    unsafe extern "system" fn callback(hwnd: Hwnd, lparam: isize) -> i32 {
+        let state = &mut *(lparam as *mut State);
+        let mut owner = 0u32;
+        GetWindowThreadProcessId(hwnd, &mut owner);
+        if owner != state.pid || IsWindowVisible(hwnd) == 0 {
+            return 1;
+        }
+        let mut buf = [0u16; 512];
+        let len = GetWindowTextW(hwnd, buf.as_mut_ptr(), buf.len() as c_int);
+        if len == 0 {
+            return 1;
+        }
+        let existing = String::from_utf16_lossy(&buf[..len as usize]);
+        if existing == String::from_utf16_lossy(&state.wide) {
+            state.done = true;
+            return 0;
+        }
+        if SetWindowTextW(hwnd, state.wide.as_ptr()) != 0 {
+            state.done = true;
+            return 0;
+        }
+        1
+    }
+
+    let mut state = State {
+        pid,
+        wide: std::ffi::OsStr::new(title)
+            .encode_wide()
+            .chain(std::iter::once(0))
+            .collect(),
+        done: false,
+    };
+    unsafe {
+        EnumWindows(Some(callback), &mut state as *mut State as isize);
+    }
+    state.done
+}
+
+#[cfg(not(windows))]
+pub fn retitle_core_window(_pid: u32, _title: &str) -> bool {
+    false
 }
 
 /// Spawn the native core with the game and the generated configuration.
@@ -343,7 +441,7 @@ pub fn launch_core(
 ) -> Result<Child, String> {
     let mut cmd = Command::new(core);
     cmd.arg("-c").arg(ini).arg("-g").arg(&settings.game_path);
-    if cli.fullscreen {
+    if cli.fullscreen || settings.launch_fullscreen {
         cmd.arg("-f");
     }
     if cli.user_index > 0 {

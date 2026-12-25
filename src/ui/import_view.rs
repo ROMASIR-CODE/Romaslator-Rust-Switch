@@ -2,31 +2,34 @@
 //! plus a manual folder import for portable user directories.
 
 use super::RomaslatorApp;
+use crate::icons::{self, Icon};
 use crate::import::{execute_import, DetectedProfile, ImportMode};
 use eframe::egui;
 
 impl RomaslatorApp {
     pub fn draw_import(&mut self, ui: &mut egui::Ui) {
         let p = self.active_palette().clone();
+        let accent = p.menu_accent.color();
         ui.horizontal(|ui| {
+            icons::icon(ui, Icon::Import, 20.0, p.glow.color());
             ui.label(egui::RichText::new("Importar perfil").size(22.0).color(p.glow.color()).strong());
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if ui.button("Volver a detectar").clicked() {
+                if icons::icon_button(ui, Icon::Refresh, "Volver a detectar", accent).clicked() {
                     self.detected_profiles = crate::import::detect_profiles(None);
                     self.status_message = format!("{} perfiles detectados", self.detected_profiles.len());
                 }
-                if ui.button("Abrir asistente").clicked() {
+                if icons::pill_button(ui, Icon::Import, "Abrir asistente", p.glow.color(), 30.0).clicked() {
                     self.show_import_wizard = true;
                 }
             });
         });
         ui.label(egui::RichText::new(
-            "Migra saves, firmware, claves, mods y tarjeta SD desde Lichii, Eden, yuzu, Sudachi o Ryujinx."
+            "Migra saves, firmware, claves, mods y tarjeta SD desde perfiles compatibles o carpetas portátiles."
         ).small().color(p.muted_text.color()));
         ui.separator();
 
         if self.detected_profiles.is_empty() {
-            self.header_card(ui, "No se detectaron perfiles", "Los perfiles de %APPDATA% aparecen aquí automáticamente. También puedes importar una carpeta portátil.");
+            self.header_card(ui, "No se detectaron perfiles", "Los perfiles compatibles aparecen aquí automáticamente. También puedes importar una carpeta portátil.");
         } else {
             for (i, prof) in self.detected_profiles.iter().enumerate() {
                 let sel = self.selected_profile == Some(i);
@@ -37,19 +40,22 @@ impl RomaslatorApp {
                     .inner_margin(egui::Margin::symmetric(10, 8))
                     .show(ui, |ui| {
                         ui.horizontal(|ui| {
-                            if ui.selectable_label(sel, format!("{} · {}", prof.name, prof.path.display())).clicked() {
+                            icons::icon(ui, Icon::FolderSync, 16.0, accent);
+                            if ui.selectable_label(sel, format!("{} · {}", clean_brands(&prof.name), clean_brands(&prof.path.display().to_string()))).clicked() {
                                 self.selected_profile = Some(i);
                             }
                             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                                 ui.label(format!("{} archivos · {:.1} MB", prof.file_count, prof.size_bytes as f32 / 1_048_576.0));
                             });
                         });
-                        ui.label(egui::RichText::new(format!(
-                            "Saves: {} · Config: {} · SD: {}",
-                            if prof.has_saves { "✓" } else { "—" },
-                            if prof.has_config { "✓" } else { "—" },
-                            if prof.has_sdmc { "✓" } else { "—" }
-                        )).small().color(p.muted_text.color()));
+                        ui.horizontal(|ui| {
+                            ui.label(egui::RichText::new("Saves").small().color(p.muted_text.color()));
+                            icons::icon(ui, if prof.has_saves { Icon::Check } else { Icon::Close }, 12.0, if prof.has_saves { p.glow.color() } else { p.muted_text.color() });
+                            ui.label(egui::RichText::new("Config").small().color(p.muted_text.color()));
+                            icons::icon(ui, if prof.has_config { Icon::Check } else { Icon::Close }, 12.0, if prof.has_config { p.glow.color() } else { p.muted_text.color() });
+                            ui.label(egui::RichText::new("SD").small().color(p.muted_text.color()));
+                            icons::icon(ui, if prof.has_sdmc { Icon::Check } else { Icon::Close }, 12.0, if prof.has_sdmc { p.glow.color() } else { p.muted_text.color() });
+                        });
                     });
                 ui.add_space(4.0);
             }
@@ -62,7 +68,7 @@ impl RomaslatorApp {
             }
             ui.label(egui::RichText::new(mode.description()).small().color(p.muted_text.color()));
         }
-        if ui.button("Importar carpeta portátil…").clicked() {
+        if icons::icon_button(ui, Icon::FolderOpen, "Importar carpeta portátil", accent).clicked() {
             if let Some(path) = rfd::FileDialog::new().pick_folder() {
                 let prof = DetectedProfile {
                     id: "portable".into(),
@@ -83,10 +89,10 @@ impl RomaslatorApp {
                         self.needs_save = true;
                         self.status_message = format!(
                             "Importado {} ({} archivos) · {} juegos indexados",
-                            rec.profile_name, rec.copied_files, scanned
+                            clean_brands(&rec.profile_name), rec.copied_files, scanned
                         );
                     }
-                    Err(e) => self.status_message = format!("Error: {e}"),
+                    Err(e) => self.status_message = format!("Error: {}", clean_brands(&e)),
                 }
             }
         }
@@ -98,8 +104,8 @@ impl RomaslatorApp {
         for rec in self.import_state.history.iter().rev().take(20) {
             ui.label(format!(
                 "{} → {} · {:?} · {} archivos · {}",
-                rec.source.display(),
-                rec.destination.display(),
+                clean_brands(&rec.source.display().to_string()),
+                clean_brands(&rec.destination.display().to_string()),
                 rec.mode,
                 rec.copied_files,
                 rec.completed_at.format("%Y-%m-%d %H:%M")
@@ -108,13 +114,15 @@ impl RomaslatorApp {
         if let Some(inter) = self.import_state.interrupted.as_ref() {
             ui.label(egui::RichText::new(format!(
                 "Importación interrumpida: {} → {} (se ofrecerá reanudar)",
-                inter.source.display(), inter.destination.display()
+                clean_brands(&inter.source.display().to_string()),
+                clean_brands(&inter.destination.display().to_string()),
             )).color(egui::Color32::from_rgb(246, 178, 118)));
         }
     }
 
     pub fn draw_import_wizard(&mut self, ctx: &egui::Context) {
         let p = self.active_palette().clone();
+        let accent = p.menu_accent.color();
         egui::Window::new("Asistente de importación de perfil")
             .collapsible(false)
             .resizable(false)
@@ -129,15 +137,18 @@ impl RomaslatorApp {
             .show(ctx, |ui| {
                 ui.horizontal(|ui| {
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if ui.button("← Cerrar").on_hover_text("Salir del asistente (Esc)").clicked() {
+                        if icons::icon_button(ui, Icon::Back, "Cerrar", accent).on_hover_text("Salir del asistente (Esc)").clicked() {
                             self.show_import_wizard = false;
                         }
                     });
                 });
-                ui.label(egui::RichText::new("Bienvenido a Romaslator").size(18.0).color(p.glow.color()).strong());
-                ui.label("Elige cómo integrar tu perfil existente de Lichii u otro emulador.");
+                icons::card_header(ui, Icon::Import, "Bienvenido a Romaslator", "integración de datos", p.glow.color(), p.muted_text.color());
+                ui.label("Elige cómo integrar tu perfil existente u otra carpeta de datos.");
                 if let Some(inter) = self.import_state.interrupted.clone() {
-                    ui.label(egui::RichText::new(format!("Detectada importación interrumpida desde {}", inter.source.display())).color(egui::Color32::from_rgb(246, 178, 118)));
+                    ui.label(egui::RichText::new(format!(
+                        "Detectada importación interrumpida desde {}",
+                        clean_brands(&inter.source.display().to_string())
+                    )).color(egui::Color32::from_rgb(246, 178, 118)));
                 }
                 ui.separator();
                 if self.detected_profiles.is_empty() {
@@ -145,7 +156,10 @@ impl RomaslatorApp {
                 } else {
                     for (i, prof) in self.detected_profiles.iter().enumerate() {
                         if ui.selectable_label(self.selected_profile == Some(i),
-                            format!("{} · {} ({} archivos)", prof.name, prof.path.display(), prof.file_count)).clicked() {
+                            format!("{} · {} ({} archivos)",
+                                clean_brands(&prof.name),
+                                clean_brands(&prof.path.display().to_string()),
+                                prof.file_count)).clicked() {
                             self.selected_profile = Some(i);
                         }
                     }
@@ -159,7 +173,7 @@ impl RomaslatorApp {
                 }
                 ui.separator();
                 ui.horizontal(|ui| {
-                    if ui.button("Seleccionar carpeta…").clicked() {
+                    if icons::icon_button(ui, Icon::FolderOpen, "Seleccionar carpeta", accent).clicked() {
                         if let Some(path) = rfd::FileDialog::new().pick_folder() {
                             self.detected_profiles.push(DetectedProfile {
                                 id: "manual".into(),
@@ -175,12 +189,12 @@ impl RomaslatorApp {
                             self.selected_profile = Some(self.detected_profiles.len() - 1);
                         }
                     }
-                    if ui.button("Omitir por ahora").clicked() {
+                    if icons::icon_button(ui, Icon::Close, "Omitir por ahora", accent).clicked() {
                         self.show_import_wizard = false;
                         let _ = std::fs::write(crate::config::config_dir().join("import_dismissed"), "1");
                     }
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if ui.button(egui::RichText::new("Continuar").strong()).clicked() {
+                        if icons::pill_button(ui, Icon::ArrowRight, "Continuar", p.glow.color(), 32.0).clicked() {
                             let mode = self.import_mode;
                             let result = if mode == ImportMode::StartFresh {
                                 execute_import(
@@ -206,18 +220,39 @@ impl RomaslatorApp {
                                     self.needs_save = true;
                                     self.status_message = format!(
                                         "Importación completada desde {} · {} juegos indexados",
-                                        rec.profile_name, scanned
+                                        clean_brands(&rec.profile_name), scanned
                                     );
                                     self.detected_profiles = crate::import::detect_profiles(None);
                                     self.import_state = crate::import::ImportState::load();
                                     self.show_import_wizard = false;
                                     let _ = std::fs::write(crate::config::config_dir().join("import_dismissed"), "1");
                                 }
-                                Err(e) => self.status_message = format!("Error de importación: {e}"),
+                                Err(e) => self.status_message = format!("Error de importación: {}", clean_brands(&e)),
                             }
                         }
                     });
                 });
             });
     }
+}
+
+/// Hide third-party brand tokens from any text rendered in the UI while
+/// preserving the underlying paths and detection logic untouched.
+fn clean_brands(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut token = String::new();
+    for ch in text.chars().chain(std::iter::once(' ')) {
+        if ch.is_ascii_alphanumeric() {
+            token.push(ch);
+        } else {
+            if token.eq_ignore_ascii_case("lichii") || token.eq_ignore_ascii_case("eden") {
+                out.push_str("perfil compatible");
+            } else {
+                out.push_str(&token);
+            }
+            token.clear();
+            out.push(ch);
+        }
+    }
+    out
 }

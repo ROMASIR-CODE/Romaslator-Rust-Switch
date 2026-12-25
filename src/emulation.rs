@@ -2,6 +2,7 @@
 //! performance overlay, save slots, compatibility reports and CLI parsing.
 
 use crate::config::{AppConfig, ConsoleMode, Upscaler};
+use std::collections::HashMap;
 use crate::frameskip::{AdaptiveFrameSkip, FrameDecision, FrameSkipMode};
 use crate::library::GameEntry;
 use chrono::{DateTime, Utc};
@@ -129,6 +130,11 @@ pub struct CoreSettings {
     pub frameskip_target_fps: u32,
     pub frameskip_delta_compensation: bool,
     pub debug_port: Option<u16>,
+    pub core_options: HashMap<String, String>,
+    pub amiibo_mount: Option<PathBuf>,
+    pub random_amiibo_id: bool,
+    pub launch_fullscreen: bool,
+    pub hide_window_on_launch: bool,
 }
 
 impl CoreSettings {
@@ -177,6 +183,12 @@ impl CoreSettings {
             frameskip_target_fps: fs.target_fps,
             frameskip_delta_compensation: fs.delta_compensation,
             debug_port: None,
+            core_options: cfg.core_options.clone(),
+            amiibo_mount: cfg.amiibo.mounted.as_deref()
+                .and_then(|_| crate::amiibo::mounted_tag()),
+            random_amiibo_id: cfg.amiibo.random_amiibo_id,
+            launch_fullscreen: cfg.launch_fullscreen,
+            hide_window_on_launch: cfg.hide_window_on_launch,
         }
     }
 
@@ -314,9 +326,9 @@ pub struct SaveSlot {
     pub label: String,
 }
 
-/// Locate an existing Lichii native save folder for a title ID, including the
-/// `<TITLE_ID>_<GameName>` layout used by `mis_saves`.
-pub fn lichii_save_dir(title_id: &str) -> Option<PathBuf> {
+/// Locate an existing compatible save folder for a title ID, including the
+/// `<TITLE_ID>_<GameName>` layout used by imported profiles.
+pub fn legacy_save_dir(title_id: &str) -> Option<PathBuf> {
     let root = crate::config::config_dir();
     for sub in ["mis_saves", "saves", "backup_saves_manual"] {
         let dir = root.join(sub);
@@ -421,6 +433,11 @@ impl EmulationSession {
         }
     }
 
+    /// True while the launched game process is still alive.
+    pub fn core_running(&self) -> bool {
+        self.state == SessionState::Running && self.core_child.is_some()
+    }
+
     /// Detect when the native core process exits on its own (window closed, crash,
     /// or game finished) and update the session state accordingly.
     pub fn poll_core(&mut self) {
@@ -436,6 +453,12 @@ impl EmulationSession {
                 "Núcleo terminado (código {:?})",
                 status.code()
             )));
+            return;
+        }
+        if self.state == SessionState::Running {
+            let pid = child.id();
+            let title = format!("Romaslator — {}", self.game.title);
+            crate::core_bridge::retitle_core_window(pid, &title);
         }
     }
 
@@ -535,7 +558,7 @@ impl EmulationSession {
     pub fn load_state(&mut self, slot: u32, cfg: &AppConfig) -> Result<(), String> {
         let slot_file = format!("slot_{slot:02}.json");
         let mut candidates = vec![cfg.paths.saves_dir.join(&self.game.title_id).join(&slot_file)];
-        let lichii = lichii_save_dir(&self.game.title_id);
+        let lichii = legacy_save_dir(&self.game.title_id);
         if let Some(dir) = &lichii {
             candidates.push(dir.join(&slot_file));
         }
@@ -555,7 +578,7 @@ impl EmulationSession {
                 .and_then(|rd| rd.flatten().find(|e| e.path().is_file()))
             {
                 self.log(LogLine::info(format!(
-                    "Guardado Lichii detectado: {} ({})",
+                    "Guardado detectado: {} ({})",
                     dir.display(),
                     file.file_name().to_string_lossy()
                 )));

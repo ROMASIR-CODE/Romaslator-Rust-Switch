@@ -1,5 +1,6 @@
 //! Romaslator persistent configuration, paths and all emulation options.
 
+use crate::amiibo::AmiiboState;
 use crate::frameskip::FrameSkipConfig;
 use crate::theme::{Palette, Rgb};
 use crate::wallpaper::WallpaperConfig;
@@ -250,6 +251,18 @@ pub struct AppConfig {
     pub log_level: String,
     #[serde(default)]
     pub core_executable: Option<PathBuf>,
+    #[serde(default = "default_true")]
+    pub launch_fullscreen: bool,
+    #[serde(default = "default_true")]
+    pub hide_window_on_launch: bool,
+    #[serde(default)]
+    pub core_options: std::collections::HashMap<String, String>,
+    #[serde(default)]
+    pub amiibo: AmiiboState,
+}
+
+fn default_true() -> bool {
+    true
 }
 
 impl Default for AppConfig {
@@ -266,6 +279,10 @@ impl Default for AppConfig {
             accent_override: None,
             log_level: "info".into(),
             core_executable: None,
+            launch_fullscreen: true,
+            hide_window_on_launch: true,
+            core_options: std::collections::HashMap::new(),
+            amiibo: AmiiboState::default(),
         }
     }
 }
@@ -321,5 +338,37 @@ impl AppConfig {
             let _ = std::fs::create_dir_all(dir);
         }
         let _ = std::fs::create_dir_all(config_dir());
+        let _ = crate::amiibo::ensure_dirs();
+    }
+
+    /// Normalise stored core options, drop `[UI]` keys owned by Romaslator and
+    /// mirror the Amiibo random-ID switch into the core configuration.
+    pub fn sync_core_options(&mut self) {
+        let catalog = crate::options::catalog();
+        let mut normalised = std::collections::HashMap::new();
+        for (id, value) in self.core_options.drain() {
+            if value.is_empty() { continue; }
+            let Some((section, key)) = id.split_once('/') else { continue };
+            if section.eq_ignore_ascii_case("UI") { continue; }
+            let spec = catalog.iter()
+                .filter(|g| g.section.eq_ignore_ascii_case(section))
+                .flat_map(|g| g.options.iter())
+                .find(|o| o.key.eq_ignore_ascii_case(key));
+            let value = match spec.map(|o| o.kind) {
+                Some(crate::options::OptionKind::Enum { canonical, .. }) => {
+                    crate::options::normalise_enum(canonical, &value)
+                }
+                _ => value,
+            };
+            normalised.insert(crate::options::opt_key(section, key), value);
+        }
+        if self.amiibo.random_amiibo_id {
+            normalised.insert(crate::options::opt_key("Controls", "random_amiibo_id"), "true".into());
+        } else if normalised.get(&crate::options::opt_key("Controls", "random_amiibo_id"))
+            .is_some_and(|v| v == "true") && self.amiibo.mounted.is_none()
+        {
+            self.amiibo.random_amiibo_id = true;
+        }
+        self.core_options = normalised;
     }
 }

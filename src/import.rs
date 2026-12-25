@@ -46,14 +46,14 @@ impl EmulatorProfile {
         vec![
             Self {
                 id: "lichii",
-                name: "Lichii",
+                name: "Perfil compatible principal",
                 appdata_name: "lichii",
                 unix_name: "lichii",
                 data_dirs: vec!["config", "saves", "sdmc", "nand", "load", "cache"],
             },
             Self {
                 id: "eden",
-                name: "Eden",
+                name: "Perfil compatible secundario",
                 appdata_name: "eden",
                 unix_name: "eden",
                 data_dirs: vec!["config", "saves", "sdmc", "nand", "load", "cache"],
@@ -199,7 +199,7 @@ pub fn auto_adopt_lichii(cfg: &mut crate::config::AppConfig) -> Option<ImportRec
     let stats = dir_stats(&src, 50_000);
     let profile = DetectedProfile {
         id: "lichii".into(),
-        name: "Lichii".into(),
+        name: "Perfil compatible principal".into(),
         path: src.clone(),
         file_count: stats.0,
         size_bytes: stats.1,

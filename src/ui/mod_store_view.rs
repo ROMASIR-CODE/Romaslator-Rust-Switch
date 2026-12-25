@@ -172,7 +172,8 @@ impl RomaslatorApp {
                                 for tid in &m.title_ids {
                                     if tid == "*" { continue; }
                                     let on = m.enabled_for.iter().any(|t| t == tid);
-                                    if ui.small_button(format!("{} {}", if on { "✓" } else { "○" }, tid)).clicked() {
+                                    let accent = if on { p.glow.color() } else { p.muted_text.color() };
+                                    if crate::icons::icon_button(ui, if on { crate::icons::Icon::Check } else { crate::icons::Icon::Close }, tid, accent).clicked() {
                                         self.mod_store.state.toggle_for_title(i, tid);
                                         dirty = true;
                                     }

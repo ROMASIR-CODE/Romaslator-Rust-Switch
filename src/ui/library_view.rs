@@ -1,8 +1,8 @@
-//! Lichii-style game library: portrait cover grid, compact list, context menu,
+//! Romaslator game library: portrait cover grid, compact list, context menu,
 //! details panel, per-game add-ons, mods and quick actions.
 
 use super::{LibraryView, RomaslatorApp};
-use crate::emulation::lichii_save_dir;
+use crate::emulation::legacy_save_dir;
 use eframe::egui;
 use std::collections::HashMap;
 
@@ -108,11 +108,12 @@ impl RomaslatorApp {
                     }
 
                     if game.favorite {
-                        ui.painter().text(
-                            egui::pos2(cover_rect.max.x - 14.0, cover_rect.min.y + 14.0),
-                            egui::Align2::CENTER_CENTER,
-                            "★",
-                            egui::FontId::proportional(16.0),
+                        crate::icons::Icon::Star.paint(
+                            ui,
+                            egui::Rect::from_center_size(
+                                egui::pos2(cover_rect.max.x - 14.0, cover_rect.min.y + 14.0),
+                                egui::Vec2::splat(16.0),
+                            ),
                             p.glow.color(),
                         );
                     }
@@ -181,11 +182,19 @@ impl RomaslatorApp {
                 );
             }
 
-            let tx = thumb.max.x + 12.0;
+            let mut tx = thumb.max.x + 12.0;
+            if game.favorite {
+                crate::icons::Icon::Star.paint(
+                    ui,
+                    egui::Rect::from_min_size(egui::pos2(tx, rect.min.y + 10.0), egui::Vec2::splat(14.0)),
+                    p.glow.color(),
+                );
+                tx += 18.0;
+            }
             ui.painter().text(
                 egui::pos2(tx, rect.min.y + 10.0),
                 egui::Align2::LEFT_TOP,
-                format!("{} {}", if game.favorite { "★" } else { "" }, truncate(&game.title, 60)),
+                truncate(&game.title, 60),
                 egui::FontId::proportional(13.0),
                 p.text.color(),
             );
@@ -223,39 +232,42 @@ impl RomaslatorApp {
 
     fn game_context_menu(&mut self, resp: &egui::Response, idx: usize) {
         resp.context_menu(|ui| {
+            use crate::icons::{self, Icon};
+            let p = self.active_palette().clone();
+            let accent = p.menu_accent.color();
             let game = self.library.games[idx].clone();
-            if ui.button("▶ Iniciar juego").clicked() {
+            if icons::icon_button(ui, Icon::Play, "Iniciar en pantalla completa", p.glow.color()).clicked() {
                 self.selected_game = Some(idx);
                 self.launch_selected();
                 ui.close();
             }
-            if ui.button(format!("{} Favorito", if game.favorite { "★ Quitar" } else { "☆ Añadir" })).clicked() {
+            if icons::icon_button(ui, Icon::Star, if game.favorite { "Quitar de favoritos" } else { "Añadir a favoritos" }, accent).clicked() {
                 self.library.games[idx].favorite = !game.favorite;
                 let _ = self.library.save();
                 ui.close();
             }
             ui.separator();
-            if ui.button("Abrir guardados de Lichii").clicked() {
-                let dir = lichii_save_dir(&game.title_id)
+            if icons::icon_button(ui, Icon::Save, "Abrir carpeta de guardados", accent).clicked() {
+                let dir = legacy_save_dir(&game.title_id)
                     .unwrap_or_else(|| self.cfg.paths.saves_dir.join(&game.title_id));
                 let _ = std::fs::create_dir_all(&dir);
                 let _ = open_in_explorer(&dir);
                 ui.close();
             }
-            if ui.button("Abrir carpeta de mods").clicked() {
+            if icons::icon_button(ui, Icon::Store, "Abrir carpeta de mods", accent).clicked() {
                 let dir = self.cfg.paths.mods_dir.join("load").join(&game.title_id);
                 let _ = std::fs::create_dir_all(&dir);
                 let _ = open_in_explorer(&dir);
                 ui.close();
             }
-            if ui.button("Abrir carpeta del juego").clicked() {
+            if icons::icon_button(ui, Icon::FolderOpen, "Abrir carpeta del juego", accent).clicked() {
                 if let Some(parent) = game.path.parent() {
                     let _ = open_in_explorer(parent);
                 }
                 ui.close();
             }
             ui.separator();
-            if ui.button("Enviar informe de compatibilidad").clicked() {
+            if icons::icon_button(ui, Icon::Upload, "Enviar informe de compatibilidad", accent).clicked() {
                 self.selected_game = Some(idx);
                 self.show_report_editor = true;
                 self.report_notes.clear();
@@ -280,17 +292,17 @@ impl RomaslatorApp {
             ui.heading(egui::RichText::new(&game.title).color(p.glow.color()));
             ui.label(egui::RichText::new(format!("[{}]", game.title_id)).color(p.muted_text.color()));
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if ui.button(if game.favorite { "★ Quitar favorito" } else { "☆ Favorito" }).clicked() {
-                    game.favorite = !game.favorite;
-                    self.library.games[idx].favorite = game.favorite;
-                    let _ = self.library.save();
+                if crate::icons::pill_button(ui, crate::icons::Icon::Play, "Lanzar en pantalla completa", p.glow.color(), 30.0).clicked() {
+                    do_launch = true;
                 }
-                if ui.button("Enviar informe de compatibilidad").clicked() {
+                if crate::icons::icon_button(ui, crate::icons::Icon::Upload, "Enviar informe de compatibilidad", p.menu_accent.color()).clicked() {
                     self.show_report_editor = true;
                     self.report_notes.clear();
                 }
-                if ui.button("▶ Lanzar").clicked() {
-                    do_launch = true;
+                if crate::icons::icon_button(ui, crate::icons::Icon::Star, if game.favorite { "Quitar favorito" } else { "Añadir a favoritos" }, p.menu_accent.color()).clicked() {
+                    game.favorite = !game.favorite;
+                    self.library.games[idx].favorite = game.favorite;
+                    let _ = self.library.save();
                 }
             });
         });
@@ -372,7 +384,7 @@ impl RomaslatorApp {
                 let _ = open_in_explorer(&dir);
             }
             if right.button("Abrir carpeta de guardados").clicked() {
-                let dir = lichii_save_dir(&game.title_id)
+                let dir = legacy_save_dir(&game.title_id)
                     .unwrap_or_else(|| self.cfg.paths.saves_dir.join(&game.title_id));
                 let _ = std::fs::create_dir_all(&dir);
                 let _ = open_in_explorer(&dir);
@@ -408,7 +420,7 @@ fn cover_texture(
     Some(tex)
 }
 
-/// Load the wide banner cached by Lichii for a title that is loaded there.
+/// Load the wide banner cached by the core for a title that is loaded there.
 fn banner_texture(
     ctx: &egui::Context,
     cache: &mut HashMap<String, egui::TextureHandle>,

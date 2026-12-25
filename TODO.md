@@ -2,14 +2,14 @@
 
 Lista de trabajo abierta, ordenada por dependencia técnica. Todo lo que ya está implementado se documenta en [`docs/FUNCIONES.md`](docs/FUNCIONES.md).
 
-## Núcleo de emulación nativo (delegado a `eden-cli.exe`)
+## Núcleo de emulación nativo
 
-La ejecución real de Switch 1/2 ya funciona mediante `src/core_bridge.rs`: genera `romaslator-core.ini` fusionando el perfil de Lichii con los ajustes de Romaslator y lanza `C:\Games\Switch\eden-cli.exe -c <ini> -g <juego>` (configurable en *Sistema y controles* o `ROMASLATOR_CORE`). Quedan abiertas las mejoras de integración profunda:
+La ejecución real de Switch 1/2 ya funciona mediante `src/core_bridge.rs`: genera `romaslator-core.ini` fusionando el perfil compatible con los ajustes de Romaslator, el catálogo completo de opciones y los overrides por título, y lanza el núcleo con `-c <ini> -g <juego> -f` en pantalla completa (configurable en *Sistema y controles* o `ROMASLATOR_CORE`). Quedan abiertas las mejoras de integración profunda:
 
 - [ ] **Reemplazo propio del JIT CPU/GPU**: núcleo ARM64 y renderer propios si se quiere prescindir del binario externo.
 - [ ] **Núcleo GPU Maxwell / Turing (Switch 1) y Ampere-derived (Switch 2)**: decodificación de GPFIFO / DmaPusher, macros MME con HLE, registro de motores Maxwell3D / KeplerCompute / Fermi2D / DMA.
-- [ ] **Renderer Vulkan**: swapchain SDR/HDR10/scRGB, caché persistente de shaders, caché de pipelines Vulkan,estado dinámico extendido (EDS2/EDS3), upscalers reales (FSR / DLSS / SGSR), AA (FXAA/SMAA) y frame generation óptico.
-- [ ] **GPU thread split** inspirado en `NX2_GPU_THREAD_SPLIT.md`: anillo SPSC `{engine, method, argument}`, hilo frontal (macros + espejo de registros) y hilo trasero (CallMethod + rasterizador), con puntos de sincronización para semáforos y MME DMA reads.
+- [ ] **Renderer Vulkan**: swapchain SDR/HDR10/scRGB, caché persistente de shaders, caché de pipelines Vulkan, estado dinámico extendido (EDS2/EDS3), upscalers reales (FSR / DLSS / SGSR), AA (FXAA/SMAA) y frame generation óptico.
+- [ ] **GPU thread split**: anillo SPSC `{engine, method, argument}`, hilo frontal (macros + espejo de registros) y hilo trasero (CallMethod + rasterizador), con puntos de sincronización para semáforos y MME DMA reads.
 - [ ] **HLE de servicios Horizon**: `nn::os`, `nn::fs`, `nn::hid`, `nn::audio`, `nn::ncm`, `nn::ae`, `nn::socket`, `vi`, `nvdrv`, `applet`, accounts, settings y `ns`.
 - [ ] **Carga de formatos**: NSP (PFS0 / HFS0 / NCA / XCI), verificación de cabeceras, títulos base + updates + DLC, y NRO para homebrew.
 - [ ] **Firmware y claves**: lectura real de `prod.keys`, `title.keys`, `console.keys` y NCA de firmware; sin distribución de archivos protegidos.
@@ -19,14 +19,16 @@ La ejecución real de Switch 1/2 ya funciona mediante `src/core_bridge.rs`: gene
 
 - [ ] Protocolo de IPC bidireccional (named pipe / socket local) además del descriptor `launch_<TITLE_ID>.json`: estado, logs, FPS, comandos de pausa y savestates.
 - [ ] Savestates binarios reales de CPU + GPU + memoria, con versionado de esquema y ranuras 1–8 (hoy las ranuras escriben metadatos JSON).
-- [x] Reenvío de `--debug <puerto>` (GDB stub), `--null-render`, `--singlecore`, `--user` y `-f` al núcleo hijo (`core_bridge::launch_core`); `--input-profile` sigue en el descriptor.
-- [x] Aplicación de overrides por juego (`config\custom\<TITLE_ID>.ini`) y ajustes globales dentro del INI del núcleo; el frame-skip adaptativo de Romaslator sigue midiendo en el frontend.
+- [x] Reenvío de `-f`, `--debug <puerto>`, `--null-render`, `--singlecore`, `--user` y `-u`/`-d` al núcleo hijo (`core_bridge::launch_core`); `--input-profile` sigue en el descriptor.
+- [x] Pantalla completa forzada (`fullscreen=true`, `fullscreen_mode=1` y `-f`), ocultación de la ventana de Romaslator durante el juego y restauración al salir.
+- [x] Aplicación de los 14 grupos del catálogo de opciones y de los overrides por título (`custom\<TITLE_ID>.ini`) dentro del INI del núcleo; el frame-skip adaptativo de Romaslator sigue midiendo en el frontend.
 
 ## Controles y entrada
 
 - [ ] Backend SDL2 / Gamepad API con mapeo de mandos, vibración, giroscopio y ratón→movimiento.
 - [ ] Perfiles de entrada por jugador y atajos configurables (pausa, captura, teclas rápidas).
-- [ ] Emulación de Amiibo (NTAG215) y lectura/escritura de datos de SD.
+- [x] Emulación de Amiibo NTAG215 en bóveda propia (importar, montar, ID aleatorio, formatear con copia y restaurar).
+- [ ] Lectura/escritura de datos de SD.
 
 ## Fondos e interfaz
 
@@ -39,7 +41,7 @@ La ejecución real de Switch 1/2 ya funciona mediante `src/core_bridge.rs`: gene
 
 - [ ] Servidor/índice remoto de catálogo con firma y actualización automática (`ModStoreConfig::catalog_url`).
 - [ ] Verificación obligatoria de SHA256 cuando el catálogo remoto lo aporte; soporte de parches IPS/BPS y `exefs`/`romfs` estructurados.
-- [ ] Integración directa con `sdmc/atmosphere` y `sdmc/ultimate/mods` para frameworks (ARCropolis / Skyline) además de `load/<TITLE_ID>`.
+- [ ] Integración directa con `sdmc/atmosphere` y `sdmc/ultimate/mods` para frameworks además de `load/<TITLE_ID>`.
 
 ## Compatibilidad, datos y redes
 

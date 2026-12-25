@@ -18,7 +18,7 @@
 │   library · mod_store · import · emulation                           │
 ├─────────────────────────────────────────────────────────────────────┤
 │ Frontera de proceso (opcional):                                      │
-│   cache/launch_<TITLE_ID>.json → romaslator-core.exe --descriptor    │
+│   cache/launch_<TITLE_ID>.json → núcleo (-c ini -g juego -f)          │
 │   o arnés integrado de ritmo/perfilado dentro de EmulationSession    │
 └─────────────────────────────────────────────────────────────────────┘
 ```
@@ -46,7 +46,7 @@ La dirección de dependencias es acíclica: `ui` depende de los módulos núcleo
 
 1. `apply_theme` aplica estilo visual egui de la paleta activa.
 2. `wallpaper_engine.paint` dibuja en `LayerId::background()` sobre `ctx.content_rect()` con UV calculados a partir de zoom, offset, paralaje y fit; el caché por `cache_key` + `mtime` evita recomputar texturas y cubre todo el viewport.
-3. `draw_menu_bar` (`egui::MenuBar` + toolbar), `draw_sidebar` (panel lateral estilo Lichii) y `draw_status_bar`.
+3. `draw_menu_bar` (`egui::MenuBar` + toolbar), `draw_sidebar` (panel lateral estilo Romaslator) y `draw_status_bar`.
 4. `CentralPanel::no_frame().show` despacha a una de las 7 vistas; *Biblioteca* reserva la parte inferior para el panel de detalles fijo.
 5. Ventanas modales opcionales: asistente de importación y editor de informe de compatibilidad.
 
@@ -80,9 +80,9 @@ Sin tablas por juego: el algoritmo es global y cualquier título se adapta por s
 
 ## Frontera con el núcleo
 
-`EmulationSession::start` resuelve el núcleo con `core_bridge::find_core`: primero `cfg.core_executable`, luego `ROMASLATOR_CORE`, `eden-cli.exe`/`romaslator-core.exe`/`lichii.exe` junto al ejecutable, `~\Games\Switch\eden-cli.exe`, `C:\Games\Switch\eden-cli.exe` y las rutas de Program Files / LOCALAPPDATA. `core_bridge::write_core_config` parte de `%APPDATA%\lichii\config\sdl2-config.ini`, fusiona todas las claves efectivas de `qt-config.ini` (excepto `[UI]`), aplica los ajustes globales de Romaslator y encima los overrides de `%APPDATA%\lichii\config\custom\<TITLE_ID>.ini`, forzando `clave\default=false` en cada clave tocada; escribe `%APPDATA%\romaslator\cache\romaslator-core.ini`. Después lanza el núcleo con `-c <ini> -g <juego>` más `-f`, `-u` y `-d` según CLI. `poll_core()` detecta la salida del hijo y `stop()` mata el proceso y su árbol (`taskkill /F /T` en Windows, `kill` en Unix). Si no hay núcleo o falla la generación del INI, la sesión pasa a `Error` y lo registra en el log.
+`EmulationSession::start` resuelve el núcleo con `core_bridge::find_core`: primero `cfg.core_executable`, luego `ROMASLATOR_CORE`, `romaslator-core.exe` junto al ejecutable, `~\Games\Switch\romaslator-core.exe`, `C:\Games\Switch\romaslator-core.exe` y las rutas de Program Files / LOCALAPPDATA. `core_bridge::write_core_config` parte de la configuración efectiva del perfil heredado (`sdl2-config.ini` + claves de `qt-config.ini`, excepto `[UI]`), aplica los ajustes globales del catálogo de opciones y encima los overrides de `custom\<TITLE_ID>.ini`, forzando `clave\default=false` en cada clave tocada y `fullscreen=true` / `fullscreen_mode=1` cuando `launch_fullscreen` está activo; escribe `%APPDATA%\romaslator\cache\romaslator-core.ini`. Después lanza el núcleo con `-c <ini> -g <juego> -f` más `-u` y `-d` según CLI. `poll_core()` detecta la salida del hijo, reescribe el título de la ventana del juego con `retitle_core_window` (`Romaslator — <título>`, sin marcas de terceros) y `stop()` mata el proceso y su árbol (`taskkill /F /T` en Windows, `kill` en Unix); la ventana de Romaslator se oculta durante la partida y se restaura al terminar. Si no hay núcleo o falla la generación del INI, la sesión pasa a `Error` y lo registra en el log.
 
-La biblioteca carga las carátulas desde `%APPDATA%\romaslator\artwork` y `%APPDATA%\lichii\artwork`, y el panel de detalles muestra el banner ancho cacheado por Lichii (`artwork\banner\<TITLE_ID>.jpg|png`) o el de `artwork\hero`.
+La biblioteca carga las carátulas desde `%APPDATA%\romaslator\artwork` y desde la caché de arte del perfil heredado, y el panel de detalles muestra el banner ancho cacheado (`artwork\banner\<TITLE_ID>.jpg|png`) o el de `artwork\hero`.
 
 ## Límites y fail-closed
 

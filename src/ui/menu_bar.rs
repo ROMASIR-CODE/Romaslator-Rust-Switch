@@ -1,13 +1,16 @@
-//! Lichii-style menu bar, toolbar, left sidebar and status line.
+//! Menu bar, toolbar, left sidebar and status line, all with contextual
+//! vector icons and Romaslator-only labels.
 
 use super::library_view::open_in_explorer;
-use super::{AppTab, LibraryFilter, LibraryView, RomaslatorApp};
-use crate::emulation::{lichii_save_dir, SessionState};
+use super::{AppTab, LibraryFilter, LibraryView, OPTION_TABS, RomaslatorApp};
+use crate::emulation::{legacy_save_dir, SessionState};
+use crate::icons::{self, Icon};
 use eframe::egui;
 
 impl RomaslatorApp {
     pub fn draw_menu_bar(&mut self, root: &mut egui::Ui) {
         let p = self.active_palette().clone();
+        let accent = p.menu_accent.color();
         egui::Panel::top("romaslator_top")
             .frame(
                 egui::Frame::default()
@@ -17,65 +20,88 @@ impl RomaslatorApp {
             )
             .show(root, |ui| {
                 egui::MenuBar::new().ui(ui, |ui| {
+                    icons::icon(ui, Icon::Game, 17.0, p.glow.color());
+                    ui.add_space(3.0);
                     ui.label(egui::RichText::new("ROMASLATOR").size(15.0).color(p.glow.color()).strong());
                     ui.separator();
 
                     ui.menu_button("Archivo", |ui| {
-                        if ui.button("Añadir juegos…").clicked() {
+                        if icons::icon_button(ui, Icon::Add, "Añadir juegos", accent).clicked() {
                             self.add_games_dialog();
                             ui.close();
                         }
-                        if ui.button("Escanear carpetas de juegos").clicked() {
+                        if icons::icon_button(ui, Icon::Scan, "Escanear carpetas", accent).clicked() {
                             self.rescan_library();
                             ui.close();
                         }
                         ui.separator();
-                        if ui.button("Abrir carpeta de juegos").clicked() {
+                        if icons::icon_button(ui, Icon::FolderOpen, "Carpeta de juegos", accent).clicked() {
                             if let Some(root) = self.cfg.library_roots.first() {
                                 let _ = std::fs::create_dir_all(root);
-                                let _ = open_in_explorer(std::path::Path::new(root));
+                                let _ = open_in_explorer(root);
                             }
                             ui.close();
                         }
-                        if ui.button("Abrir carpeta de guardados de Lichii").clicked() {
-                            let dir = lichii_save_dir("").unwrap_or_else(|| self.cfg.paths.saves_dir.clone());
+                        if icons::icon_button(ui, Icon::Save, "Carpeta de guardados", accent).clicked() {
+                            let dir = legacy_save_dir("").unwrap_or_else(|| self.cfg.paths.saves_dir.clone());
                             let _ = std::fs::create_dir_all(&dir);
                             let _ = open_in_explorer(&dir);
                             ui.close();
                         }
                         ui.separator();
-                        if ui.button("Importar perfil de emulador…").clicked() {
+                        if icons::icon_button(ui, Icon::Import, "Importar perfil", accent).clicked() {
                             self.tab = AppTab::Import;
                             ui.close();
                         }
                     });
 
                     ui.menu_button("Emulación", |ui| {
-                        if ui.add_enabled(self.selected_game.is_some(), egui::Button::new("▶ Iniciar juego")).clicked() {
+                        if ui.add_enabled(self.selected_game.is_some(), |ui: &mut egui::Ui| {
+                            icons::pill_button(ui, Icon::Play, "Iniciar en pantalla completa", p.glow.color(), 30.0)
+                        }).clicked() {
                             self.launch_selected();
                             ui.close();
                         }
-                        if ui.add_enabled(self.session.is_some(), egui::Button::new("■ Detener sesión")).clicked() {
+                        if ui.add_enabled(self.session.is_some(), |ui: &mut egui::Ui| {
+                            icons::pill_button(ui, Icon::Stop, "Detener sesión", accent, 30.0)
+                        }).clicked() {
                             self.stop_session();
                             ui.close();
                         }
                         if let Some(s) = self.session.as_mut() {
                             if s.state == SessionState::Running {
-                                if ui.button("⏸ Pausar").clicked() {
+                                if icons::icon_button(ui, Icon::Pause, "Pausar", accent).clicked() {
                                     s.pause();
                                     ui.close();
                                 }
-                            } else if s.state == SessionState::Paused && ui.button("▶ Reanudar").clicked() {
+                            } else if s.state == SessionState::Paused
+                                && icons::icon_button(ui, Icon::Resume, "Reanudar", accent).clicked()
+                            {
                                 s.resume();
                                 ui.close();
                             }
                         }
                         ui.separator();
-                        if ui.button("Ajustes del sistema y controles").clicked() {
+                        if icons::icon_button(ui, Icon::Expand, "Pantalla completa al lanzar", accent).clicked() {
+                            self.cfg.launch_fullscreen = !self.cfg.launch_fullscreen;
+                            self.mark_dirty();
+                            ui.close();
+                        }
+                        if icons::icon_button(ui, Icon::Eye, "Ocultar ventana al jugar", accent).clicked() {
+                            self.cfg.hide_window_on_launch = !self.cfg.hide_window_on_launch;
+                            self.mark_dirty();
+                            ui.close();
+                        }
+                        ui.separator();
+                        if icons::icon_button(ui, Icon::Settings, "Opciones del emulador", accent).clicked() {
+                            self.tab = AppTab::Options;
+                            ui.close();
+                        }
+                        if icons::icon_button(ui, Icon::Controller, "Sistema y controles", accent).clicked() {
                             self.tab = AppTab::System;
                             ui.close();
                         }
-                        if ui.button("Gráficos avanzados y frame-skip").clicked() {
+                        if icons::icon_button(ui, Icon::Display, "Gráficos avanzados", accent).clicked() {
                             self.tab = AppTab::AdvancedGraphics;
                             ui.close();
                         }
@@ -84,6 +110,8 @@ impl RomaslatorApp {
                     ui.menu_button("Ver", |ui| {
                         for tab in [
                             AppTab::Library,
+                            AppTab::Options,
+                            AppTab::Amiibo,
                             AppTab::AdvancedGraphics,
                             AppTab::Appearance,
                             AppTab::ModStore,
@@ -106,20 +134,24 @@ impl RomaslatorApp {
                     });
 
                     ui.menu_button("Herramientas", |ui| {
-                        if ui.button("Mod Store").clicked() {
+                        if icons::icon_button(ui, Icon::Amiibo, "Amiibo", accent).clicked() {
+                            self.tab = AppTab::Amiibo;
+                            ui.close();
+                        }
+                        if icons::icon_button(ui, Icon::Store, "Mod Store", accent).clicked() {
                             self.tab = AppTab::ModStore;
                             ui.close();
                         }
-                        if ui.button("Colores y fondos").clicked() {
+                        if icons::icon_button(ui, Icon::Palette, "Colores y fondos", accent).clicked() {
                             self.tab = AppTab::Appearance;
                             ui.close();
                         }
-                        if ui.button("Registros y sesión").clicked() {
+                        if icons::icon_button(ui, Icon::Logs, "Registros y sesión", accent).clicked() {
                             self.tab = AppTab::Logs;
                             ui.close();
                         }
                         ui.separator();
-                        if ui.button("Restaurar tema pino mate").clicked() {
+                        if icons::icon_button(ui, Icon::Restore, "Restaurar tema pino mate", accent).clicked() {
                             self.restore_pine_theme();
                             ui.close();
                         }
@@ -130,7 +162,7 @@ impl RomaslatorApp {
                         ui.label("Frontend Switch 1 / Switch 2");
                         ui.label("Atajos: doble clic = iniciar · clic derecho = menú del juego");
                         ui.separator();
-                        if ui.button("Abrir carpeta de documentación").clicked() {
+                        if icons::icon_button(ui, Icon::FolderOpen, "Documentación", accent).clicked() {
                             let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("docs");
                             let _ = open_in_explorer(&dir);
                             ui.close();
@@ -150,30 +182,32 @@ impl RomaslatorApp {
                 if self.show_toolbar {
                     ui.separator();
                     ui.horizontal(|ui| {
-                        if ui.button("＋ Añadir juegos").clicked() {
+                        if icons::icon_button(ui, Icon::Add, "Añadir juegos", accent).clicked() {
                             self.add_games_dialog();
                         }
-                        if ui.button("↻ Escanear").clicked() {
+                        if icons::icon_button(ui, Icon::Refresh, "Escanear", accent).clicked() {
                             self.rescan_library();
                         }
                         ui.separator();
 
                         match self.session.as_ref().map(|s| s.state) {
                             Some(SessionState::Running) => {
-                                if ui.button("■ Detener").clicked() {
+                                if icons::icon_button(ui, Icon::Stop, "Detener", accent).clicked() {
                                     self.stop_session();
                                 }
-                                if ui.button("⏸ Pausa").clicked() {
+                                if icons::icon_button(ui, Icon::Pause, "Pausa", accent).clicked() {
                                     if let Some(s) = self.session.as_mut() { s.pause(); }
                                 }
                             }
                             Some(SessionState::Paused) => {
-                                if ui.button("▶ Reanudar").clicked() {
+                                if icons::icon_button(ui, Icon::Resume, "Reanudar", accent).clicked() {
                                     if let Some(s) = self.session.as_mut() { s.resume(); }
                                 }
                             }
                             _ => {
-                                if ui.add_enabled(self.selected_game.is_some(), egui::Button::new("▶ Iniciar")).clicked() {
+                                if ui.add_enabled(self.selected_game.is_some(), |ui: &mut egui::Ui| {
+                                    icons::pill_button(ui, Icon::Play, "Iniciar", p.glow.color(), 32.0)
+                                }).clicked() {
                                     self.launch_selected();
                                 }
                             }
@@ -181,15 +215,15 @@ impl RomaslatorApp {
                         ui.separator();
 
                         let fav = self.library_filter == LibraryFilter::Favorites;
-                        if ui.selectable_label(fav, "★ Favoritos").clicked() {
+                        if icons::icon_button(ui, Icon::Star, if fav { "Favoritos (activo)" } else { "Favoritos" }, if fav { p.glow.color() } else { accent }).clicked() {
                             self.library_filter = if fav { LibraryFilter::All } else { LibraryFilter::Favorites };
                             self.active_root = None;
                         }
                         let grid = self.library_view == LibraryView::Grid;
-                        if ui.selectable_label(grid, "▦ Cuadrícula").clicked() {
+                        if icons::icon_button(ui, Icon::Grid, "Cuadrícula", if grid { p.glow.color() } else { accent }).clicked() {
                             self.library_view = LibraryView::Grid;
                         }
-                        if ui.selectable_label(!grid, "☰ Lista").clicked() {
+                        if icons::icon_button(ui, Icon::List, "Lista", if !grid { p.glow.color() } else { accent }).clicked() {
                             self.library_view = LibraryView::List;
                         }
                         ui.label("Tamaño");
@@ -201,7 +235,7 @@ impl RomaslatorApp {
                                     .hint_text("Buscar juegos…")
                                     .desired_width(200.0),
                             );
-                            if ui.button("✕").clicked() {
+                            if icons::icon_only_button(ui, Icon::Close, "Limpiar búsqueda", accent, 24.0).clicked() {
                                 self.search.clear();
                             }
                             if response.changed() && self.tab != AppTab::Library {
@@ -215,10 +249,11 @@ impl RomaslatorApp {
 
     pub fn draw_sidebar(&mut self, ui: &mut egui::Ui) {
         let p = self.active_palette().clone();
+        let accent = p.menu_accent.color();
         egui::Panel::left("romaslator_sidebar")
             .resizable(true)
-            .default_size(205.0)
-            .min_size(155.0)
+            .default_size(215.0)
+            .min_size(165.0)
             .max_size(360.0)
             .frame(
                 egui::Frame::default()
@@ -234,13 +269,14 @@ impl RomaslatorApp {
                     let favs = self.library.games.iter().filter(|g| g.favorite).count();
                     let recent = self.library.games.iter().filter(|g| g.last_played.is_some()).count();
 
-                    for (filter, count) in [
-                        (LibraryFilter::All, total),
-                        (LibraryFilter::Favorites, favs),
-                        (LibraryFilter::Recent, recent),
+                    for (filter, icon, count) in [
+                        (LibraryFilter::All, Icon::Library, total),
+                        (LibraryFilter::Favorites, Icon::Star, favs),
+                        (LibraryFilter::Recent, Icon::Clock, recent),
                     ] {
                         let active = self.library_filter == filter && self.active_root.is_none();
-                        if ui.selectable_label(active, format!("{}  ({count})", filter.label())).clicked() {
+                        if icons::pill_button(ui, icon, &format!("{} ({count})", filter.label()),
+                            if active { p.glow.color() } else { accent }, 30.0).clicked() {
                             self.library_filter = filter;
                             self.active_root = None;
                         }
@@ -258,17 +294,17 @@ impl RomaslatorApp {
                                 .map(|s| s.to_owned())
                                 .unwrap_or_else(|| root.to_string_lossy().into_owned());
                             let name = truncate(&raw, 18);
-                            if ui.selectable_label(active, name).clicked() {
+                            if icons::icon_button(ui, Icon::Folder, &name, if active { p.glow.color() } else { accent }).clicked() {
                                 self.active_root = Some(root.clone());
                                 self.library_filter = LibraryFilter::All;
                                 self.tab = AppTab::Library;
                             }
-                            if ui.small_button("📂").on_hover_text("Abrir carpeta").clicked() {
+                            if icons::icon_only_button(ui, Icon::FolderOpen, "Abrir carpeta", accent, 24.0).clicked() {
                                 let _ = open_in_explorer(root);
                             }
                         });
                     }
-                    if ui.small_button("＋ Añadir carpeta…").clicked() {
+                    if icons::icon_button(ui, Icon::Add, "Añadir carpeta", accent).clicked() {
                         if let Some(dir) = rfd::FileDialog::new().pick_folder() {
                             if !self.cfg.library_roots.contains(&dir) {
                                 self.cfg.library_roots.push(dir);
@@ -281,29 +317,43 @@ impl RomaslatorApp {
                     ui.add_space(8.0);
                     self.section_title(ui, "Consola");
                     let mode = self.cfg.system.console_mode.label();
-                    ui.label(egui::RichText::new(format!("Modo: {mode}")).color(p.menu_accent.color()));
-                    if ui.small_button("Configurar sistema…").clicked() {
+                    ui.label(egui::RichText::new(format!("Modo: {mode}")).color(accent));
+                    if icons::icon_button(ui, Icon::Settings, "Configurar sistema", accent).clicked() {
                         self.tab = AppTab::System;
                     }
 
                     ui.add_space(8.0);
-                    self.section_title(ui, "Herramientas");
+                    self.section_title(ui, "Opciones y herramientas");
                     for (tab, icon) in [
-                        (AppTab::AdvancedGraphics, "⚙"),
-                        (AppTab::Appearance, "◐"),
-                        (AppTab::ModStore, "✦"),
-                        (AppTab::Import, "⇄"),
-                        (AppTab::Logs, "≡"),
+                        (AppTab::Options, Icon::Settings),
+                        (AppTab::Amiibo, Icon::Amiibo),
+                        (AppTab::AdvancedGraphics, Icon::Display),
+                        (AppTab::Appearance, Icon::Palette),
+                        (AppTab::ModStore, Icon::Store),
+                        (AppTab::Import, Icon::Import),
+                        (AppTab::Logs, Icon::Logs),
                     ] {
-                        if ui.selectable_label(self.tab == tab, format!("{icon} {}", tab.label())).clicked() {
+                        if icons::pill_button(ui, icon, tab.label(), if self.tab == tab { p.glow.color() } else { accent }, 30.0).clicked() {
                             self.tab = tab;
                         }
                     }
+                    ui.add_space(6.0);
+                    icons::card_header(ui, Icon::Expand, "Lanzamiento", "", accent, p.muted_text.color());
+                    let mut fs = self.cfg.launch_fullscreen;
+                    let mut hide = self.cfg.hide_window_on_launch;
+                    if ui.checkbox(&mut fs, "Pantalla completa").changed() {
+                        self.cfg.launch_fullscreen = fs;
+                        self.mark_dirty();
+                    }
+                    if ui.checkbox(&mut hide, "Ocultar ventana al jugar").changed() {
+                        self.cfg.hide_window_on_launch = hide;
+                        self.mark_dirty();
+                    }
 
                     ui.add_space(8.0);
-                    self.section_title(ui, "Lichii");
-                    if ui.small_button("Carpeta de guardados").clicked() {
-                        let dir = lichii_save_dir("").unwrap_or_else(|| self.cfg.paths.saves_dir.clone());
+                    self.section_title(ui, "Guardados");
+                    if icons::icon_button(ui, Icon::Save, "Carpeta de guardados", accent).clicked() {
+                        let dir = legacy_save_dir("").unwrap_or_else(|| self.cfg.paths.saves_dir.clone());
                         let _ = std::fs::create_dir_all(&dir);
                         let _ = open_in_explorer(&dir);
                     }
@@ -312,6 +362,7 @@ impl RomaslatorApp {
                         self.cfg.system.auto_load_saves = auto;
                         self.mark_dirty();
                     }
+                    let _ = OPTION_TABS.len();
                 });
             });
     }
@@ -330,6 +381,7 @@ impl RomaslatorApp {
             )
             .show(root, |ui| {
                 ui.horizontal(|ui| {
+                    icons::icon(ui, Icon::Info, 13.0, p.menu_accent.color());
                     ui.label(egui::RichText::new(&self.status_message).size(11.0).color(p.muted_text.color()));
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         let fs = &self.cfg.graphics.frameskip;

@@ -51,20 +51,22 @@ impl RomaslatorApp {
                     }
                 });
             }
+            let p = self.active_palette().clone();
+            let accent = p.menu_accent.color();
             ui.horizontal_wrapped(|ui| {
                 if state == crate::emulation::SessionState::Running {
-                    if ui.button("⏸ Pausar").clicked() { self.session.as_mut().unwrap().pause(); }
-                    if ui.button("■ Detener").clicked() { self.stop_session(); }
+                    if crate::icons::icon_button(ui, crate::icons::Icon::Pause, "Pausar", accent).clicked() { self.session.as_mut().unwrap().pause(); }
+                    if crate::icons::icon_button(ui, crate::icons::Icon::Stop, "Detener", accent).clicked() { self.stop_session(); }
                 } else if state == crate::emulation::SessionState::Paused {
-                    if ui.button("▶ Reanudar").clicked() { self.session.as_mut().unwrap().resume(); }
+                    if crate::icons::icon_button(ui, crate::icons::Icon::Resume, "Reanudar", accent).clicked() { self.session.as_mut().unwrap().resume(); }
                 }
-                if ui.button("Reiniciar sesión").clicked() { self.launch_selected(); }
-                if ui.button("Guardar estado 01").clicked() {
+                if crate::icons::icon_button(ui, crate::icons::Icon::Refresh, "Reiniciar sesión", accent).clicked() { self.launch_selected(); }
+                if crate::icons::icon_button(ui, crate::icons::Icon::Save, "Guardar estado 01", accent).clicked() {
                     if let Some(s) = self.session.as_mut() {
                         if let Err(e) = s.save_state(1, &self.cfg) { self.status_message = e; }
                     }
                 }
-                if ui.button("Cargar estado 01").clicked() {
+                if crate::icons::icon_button(ui, crate::icons::Icon::Restore, "Cargar estado 01", accent).clicked() {
                     if let Some(s) = self.session.as_mut() {
                         if let Err(e) = s.load_state(1, &self.cfg) { self.status_message = e; }
                     }
@@ -125,7 +127,7 @@ impl RomaslatorApp {
             .show(ctx, |ui| {
                 ui.horizontal(|ui| {
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if ui.button("← Cerrar").on_hover_text("Salir del informe (Esc)").clicked() {
+                        if crate::icons::icon_button(ui, crate::icons::Icon::Back, "Cerrar", p.menu_accent.color()).on_hover_text("Salir del informe (Esc)").clicked() {
                             self.show_report_editor = false;
                         }
                     });

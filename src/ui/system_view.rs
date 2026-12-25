@@ -142,7 +142,7 @@ impl RomaslatorApp {
                     detected.as_ref().map(|p| p.display().to_string()).unwrap_or_else(|| "ninguno".into())
                 )).small());
                 ui.label(egui::RichText::new(
-                    "Romaslator lanza el núcleo real con -c <ini> -g <juego>; también se detecta ROMASLATOR_CORE o eden-cli.exe junto al ejecutable y en C:\\Games\\Switch."
+                    "Romaslator lanza el núcleo real en pantalla completa con -c <ini> -g <juego> -f; el núcleo se detecta automáticamente o mediante ROMASLATOR_CORE."
                 ).small().color(p.muted_text.color()));
                 ui.horizontal_wrapped(|ui| {
                     ui.label(format!("Ruta configurada: {}", self.cfg.core_executable.as_ref().map(|p| p.display().to_string()).unwrap_or_else(|| "automática".into())));
@@ -164,13 +164,19 @@ impl RomaslatorApp {
 
                 self.section_title(ui, "Firmware y claves");
                 let fw = inspect_firmware(&self.cfg);
-                ui.label(format!("Firmware: {} {} · prod.keys: {} · title.keys: {} · console.keys: {}",
-                    if fw.ready { "✓ listo" } else { "✗ incompleto" },
-                    fw.firmware_files.len(),
-                    if fw.prod_keys { "✓" } else { "✗" },
-                    if fw.title_keys { "✓" } else { "✗" },
-                    if fw.console_keys { "✓" } else { "—" }
-                ));
+                let p = self.active_palette().clone();
+                let ok = p.glow.color();
+                let bad = p.muted_text.color();
+                ui.horizontal_wrapped(|ui| {
+                    ui.label(format!("Firmware: {} ({})", if fw.ready { "listo" } else { "incompleto" }, fw.firmware_files.len()));
+                    crate::icons::icon(ui, if fw.ready { crate::icons::Icon::Check } else { crate::icons::Icon::Close }, 12.0, if fw.ready { ok } else { bad });
+                    ui.label("prod.keys");
+                    crate::icons::icon(ui, if fw.prod_keys { crate::icons::Icon::Check } else { crate::icons::Icon::Close }, 12.0, if fw.prod_keys { ok } else { bad });
+                    ui.label("title.keys");
+                    crate::icons::icon(ui, if fw.title_keys { crate::icons::Icon::Check } else { crate::icons::Icon::Close }, 12.0, if fw.title_keys { ok } else { bad });
+                    ui.label("console.keys");
+                    crate::icons::icon(ui, if fw.console_keys { crate::icons::Icon::Check } else { crate::icons::Icon::Close }, 12.0, if fw.console_keys { ok } else { bad });
+                });
                 for m in &fw.missing {
                     ui.label(egui::RichText::new(format!("Falta: {m}")).small().color(egui::Color32::from_rgb(246, 178, 118)));
                 }

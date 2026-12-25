@@ -130,10 +130,10 @@ Declaraciones públicas: `config`, `emulation`, `frameskip`, `html_wallpaper`, `
 | Símbolo | Firma / tipo | Contrato |
 |---|---|---|
 | `MAX_SCAN_FILES` | `const usize = 20_000` | Tope de archivos por escaneo. |
-| `GameFormat` | `enum { Nsp, Xci, Nro, Nca, Nup, Other }` | `from_ext(&str) -> Self`; `label(self) -> &'static str` (`Nup` → `NUP (Lichii)`). |
+| `GameFormat` | `enum { Nsp, Xci, Nro, Nca, Nup, Other }` | `from_ext(&str) -> Self`; `label(self) -> &'static str` (`Nup` → `NUP`). |
 | `PerGameSettings` | `struct` | `enabled_addons`, `frameskip_override`, `resolution_scale_override`, `compatibility`, `notes`. |
 | `GameEntry` | `struct` | `title_id`, `title`, `path`, `format`, `size_bytes`, `publisher`, `version`, `playtime_minutes`, `last_played`, `favorite`, `per_game`, `cover_path`, `detected_container`. |
-| `GameEntry::from_path` | `pub fn(path: &Path) -> Self` | Extrae título limpio, `title_id` de 16 hexadecimales o `resolve_lichii_title_id` (mapa Lichii), si no hash estable `CUSTOM-*`, versión `[v…]`, magic de cabecera (`NUP` incluido) y carátula `<TITLE_ID>.jpg/png`. |
+| `GameEntry::from_path` | `pub fn(path: &Path) -> Self` | Extrae título limpio, `title_id` de 16 hexadecimales o resolución desde guardados heredados, si no hash estable `CUSTOM-*`, versión `[v…]`, magic de cabecera (`NUP` incluido) y carátula `<TITLE_ID>.jpg/png`. |
 | `GameEntry::size_label` | `pub fn(&self) -> String` | `"X.XX GB"` o `"X.X MB"`. |
 | `clean_title`, `extract_title_id`, `extract_bracket`, `stable_hash`, `inspect_magic`, `find_cover` | helpers privados | Normalización de nombres `Title [ID] [v1.0]`, detección de magic `PFS0`/`HFS0`/`XCI`/`NRO`/`NCA`, búsqueda de portada. |
 | `Library` | `struct` | `games: Vec<GameEntry>`, `addons: HashMap<String, Vec<String>>`. |
@@ -158,7 +158,7 @@ Declaraciones públicas: `config`, `emulation`, `frameskip`, `html_wallpaper`, `
 | `ModStore` | `struct` | `catalog`, `state`, `mods_dir`, `last_error`; `new`, `error`, `save`, `replace_catalog`. |
 | `ModStore::install_zip` | `pub fn(&mut self, archive_path: &Path, entry: Option<&CatalogEntry>) -> Result<InstalledMod, String>` | Verifica tamaño y SHA256, extrae a `.tmp_<folder>` saneando rutas, publica por `rename`, registra el mod; rechaza el ZIP completo ante cualquier error. |
 | `ModStore::uninstall` | `pub fn(&mut self, index: usize) -> Result<(), String>` | Borra carpeta y registro. |
-| `ModStore::effective_paths` | `pub fn(&self, title_id: &str) -> Vec<PathBuf>` | Rutas activas de mods del store + subcarpetas de `mods_dir` y `load/<TITLE_ID>` estilo Lichii/Eden. |
+| `ModStore::effective_paths` | `pub fn(&self, title_id: &str) -> Vec<PathBuf>` | Rutas activas de mods del store + subcarpetas de `mods_dir` y `load/<TITLE_ID>` estilo Romaslator/núcleo compatible. |
 | `safe_relative`, `sanitize_filename`, `slugify`, `file_sha256` | helpers privados | Bloquean `..` y rutas absolutas, generan nombres de carpeta `id_<sha8>` y calculan SHA256 en bloques de 64 KiB. |
 | Tests | 5 | `bundled_catalog_parses`, `path_sanitisation_blocks_traversal`, `installed_state_roundtrip`, `duplicate_title_ids_are_handled_for_toggle`, `slug_and_filename_sanitisers`. |
 
@@ -169,7 +169,7 @@ Declaraciones públicas: `config`, `emulation`, `frameskip`, `html_wallpaper`, `
 | Símbolo | Firma / tipo | Contrato |
 |---|---|---|
 | `ImportMode` | `enum { KeepOldData, Move, Link, StartFresh }` | `label(self)`, `description(self)`. |
-| `EmulatorProfile` | `struct` | `id`, `name`, `appdata_name`, `unix_name`, `data_dirs`. `known()` devuelve Lichii, Eden, yuzu, Sudachi, Ryujinx; `candidates(&self)` explora `%APPDATA%` y `~/.local/share`, `~/.config`, `~/.cache`. |
+| `EmulatorProfile` | `struct` | `id`, `name`, `appdata_name`, `unix_name`, `data_dirs`. `known()` devuelve 5 perfiles compatibles (los nombres de marca se ocultan en la UI); `candidates(&self)` explora `%APPDATA%` y `~/.local/share`, `~/.config`, `~/.cache`. |
 | `DetectedProfile` | `struct` | `id`, `name`, `path`, `file_count`, `size_bytes`, `has_saves`, `has_config`, `has_sdmc`, `has_portable_user`. |
 | `detect_profiles` | `pub fn(portable_user: Option<&Path>) -> Vec<DetectedProfile>` | Detecta el primer perfil válido por emulador y cuenta hasta 50 000 archivos. |
 | `dir_stats` | `fn(&Path, usize) -> (usize, u64)` | Conteo acotado de archivos y bytes. |
@@ -181,6 +181,18 @@ Declaraciones públicas: `config`, `emulation`, `frameskip`, `html_wallpaper`, `
 | Tests | 3 | `known_profiles_have_expected_entries`, `copy_tree_preserves_nested_structure`, `import_modes_have_labels`. |
 
 ---
+
+## `src/core_bridge.rs`
+
+| Símbolo | Firma / forma | Contrato |
+|---|---|---|
+| `find_core(core_executable)` | `pub fn(Option<&Path>) -> Option<PathBuf>` | Resuelve `cfg.core_executable`, `ROMASLATOR_CORE`, binario junto al ejecutable y rutas de instalación comunes. |
+| `base_config_lines(settings)` | `pub fn(&CoreSettings) -> Vec<String>` | Fusiona `sdl2-config.ini` y las claves efectivas de `qt-config.ini` excepto `[UI]`. |
+| `set_ini_value` / `find_ini_value` | `pub fn(...) -> ...` | Escribe/lee `sección\clave=value` dejando `clave\default=false`. |
+| `apply_title_overrides` | `pub fn(&mut Vec<String>, &Path)` | Aplica `config/custom/<TITLE_ID>.ini` sobre la configuración base. |
+| `write_core_config(settings)` | `pub fn(&CoreSettings) -> Result<PathBuf, String>` | Aplica ajustes globales, catálogo `options::apply_options`, Amiibo y overrides; fuerza `fullscreen=true` y `fullscreen_mode=1` cuando `launch_fullscreen`; escribe `cache/romaslator-core.ini`. |
+| `launch_core(core, settings, ini, cli)` | `pub fn(&Path, &CoreSettings, &Path, &CliArgs) -> Result<Child, String>` | Lanza el núcleo con `-c <ini> -g <juego> -f` más `-u`/`-d` según CLI. |
+| `retitle_core_window(pid, title)` | `pub fn(u32, &str) -> bool` | Enumera ventanas visibles del PID y aplica `SetWindowTextW` (`EnumWindows`/`GetWindowThreadProcessId`/`IsWindowVisible`/`GetWindowTextW`); se re-aplica cada frame porque el núcleo refresca su leyenda de FPS. |
 
 ## `src/emulation.rs`
 
@@ -197,11 +209,11 @@ Declaraciones públicas: `config`, `emulation`, `frameskip`, `html_wallpaper`, `
 | `CompatibilityReport` | `struct` | Esquema 1, título, estado, FPS medios/mínimos, p95, saltos medios, minutos, consola, gráficos, addons, OS, CPU/GPU y notas. |
 | `host_gpu_name` | `pub fn() -> String` | `wmic path win32_VideoController get name` en Windows, `lspci` en Unix, `"Desconocida"` si falla. |
 | `EmulationSession` | `struct` | `game`, `state`, `settings`, `frame_skip: AdaptiveFrameSkip`, `started`, `last_decision`, `fps_ema`, `frame_ms_ema`, `frames_rendered`, `logs`, `saves`, `external_pid`. |
-| `EmulationSession::start` | `pub fn(game: GameEntry, cfg: &AppConfig, mod_paths: Vec<PathBuf>) -> Self` | Genera descriptor, busca `romaslator-core.exe` junto al ejecutable y lo lanza con `--descriptor`, o registra WARN y usa el arnés integrado. |
+| `EmulationSession::start` | `pub fn(game: GameEntry, cfg: &AppConfig, mod_paths: Vec<PathBuf>, cli: &CliArgs) -> Self` | Genera descriptor e INI fusionado, lanza el núcleo con `-c <ini> -g <juego> -f` y registra el proceso hijo para `poll_core()`/`stop()`. |
+| `EmulationSession::core_running` | `pub fn(&self) -> bool` | `true` mientras la sesión está en `Running` y el proceso hijo sigue vivo. |
 | `EmulationSession::log` | `pub fn(&mut self, line: LogLine)` | Añade línea con recorte a 2000 (drain de las 500 más antiguas). |
 | `EmulationSession::tick` | `pub fn(&mut self, raw_dt_ms: f32) -> bool` | Avanza un frame mediante `AdaptiveFrameSkip::on_frame`, actualiza `fps_ema` y `frame_ms_ema`, devuelve si se presentó. |
-| `start(game, cfg, mod_paths, cli)` | `pub fn(GameEntry, &AppConfig, Vec<PathBuf>, &CliArgs) -> Self` | Genera INI fusionado vía `core_bridge`, lanza el núcleo con `-c`/`-g`, guarda PID, ruta del núcleo y del INI, y pasa a `Error` si falla. |
-| `poll_core`, `pause`, `resume`, `stop` | `pub fn(&mut self)` | `poll_core` detecta salida del hijo; `stop` mata el núcleo y su árbol (`taskkill /F /T` / `kill`) y registra resumen. |
+| `poll_core`, `pause`, `resume`, `stop` | `pub fn(&mut self)` | `poll_core` detecta salida del hijo y en Windows reescribe el título de la ventana del juego con `retitle_core_window`; `stop` mata el núcleo y su árbol (`taskkill /F /T` / `kill`) y registra resumen. |
 | `save_state` | `pub fn(&mut self, slot: u32, cfg: &AppConfig) -> Result<SaveSlot, String>` | Escribe `saves/<TITLE_ID>/slot_NN.json` con tiempo de juego y `learned_skip`. |
 | `load_state` | `pub fn(&mut self, slot: u32, cfg: &AppConfig) -> Result<(), String>` | Valida el JSON de la ranura y registra la carga. |
 | `compatibility_report` | `pub fn(&self) -> CompatibilityReport` | Clasifica `Perfect`/`Great`/`Playable`/`Boots` por `fps_ema` y rellena telemetría de hardware. |
@@ -210,6 +222,39 @@ Declaraciones públicas: `config`, `emulation`, `frameskip`, `html_wallpaper`, `
 | Tests | 2 | `cli_parses_all_flags`, `core_settings_applies_per_game_overrides`. |
 
 ---
+
+## `src/options.rs`
+
+| Símbolo | Firma / forma | Contrato |
+|---|---|---|
+| `OptionKind` | `enum { Bool, Enum { labels, canonical }, Int { min, max, step }, Float { min, max, step }, Text }` | Tipo y metadatos de cada clave del INI. |
+| `OptionSpec` | `struct` | `section`, `key`, `label`, `description`, `default_value`, `kind`, `icon`, `applies_to_core`. |
+| `OPTION_GROUPS` | `[OptionGroup; 14]` | Secciones del INI efectivo (`UI` con `applies_to_core=false`). |
+| `options()` / `player_options(player)` | `pub fn(...) -> Vec<OptionSpec>` | Catálogo completo y variante parametrizada para Jugadores 0–9. |
+| `opt_key(section, key)` | `pub fn(&str, &str) -> String` | Clave estable `section\key` del catálogo. |
+| `read_effective(raw_ini)` | `pub fn(&str) -> HashMap<String, String>` | Parsea el INI efectivo en claves del catálogo. |
+| `apply_options(values)` | `pub fn(&HashMap<String, String>) -> Vec<String>` | Genera `clave=value` y `clave\default=false` para las claves aplicables al núcleo. |
+| `display_value(kind, raw)` / `normalise_enum(canonical, raw)` | `pub fn(...) -> ...` | Presentación localizada y normalización de enumeraciones canónicas. |
+
+## `src/amiibo.rs`
+
+| Símbolo | Firma / forma | Contrato |
+|---|---|---|
+| `NTAG215_BYTES` | `540` | Tamaño estricto de una etiqueta NTAG215. |
+| `AmiiboId` / `TagInfo` | `struct` | Identidad (series, versión, tipo de figura, numeración) y metadatos de archivo. |
+| `blank_tag()` / `import_file(path)` | `pub fn(...) -> Result<[u8; 540], AmiiboError>` | Crea etiqueta en blanco o valida prefijo, BCC0 y BCC1 al importar. |
+| `describe(bytes)` / `list_tags()` | `pub fn(...) -> ...` | Descripción legible e inventario de la bóveda. |
+| `format_tag(path)` / `restore_latest(name)` | `pub fn(...) -> Result<PathBuf, AmiiboError>` | Formateo con copia de seguridad automática y restauración de la copia más reciente. |
+| `mount` / `unmount` / `mounted_tag` | `pub fn(...) -> ...` | Montaje en la ruta que consume el núcleo, desmontaje y consulta del tag montado. |
+
+## `src/icons.rs`
+
+| Símbolo | Firma / forma | Contrato |
+|---|---|---|
+| `Icon` | `enum` de 53 variantes | Catálogo vectorial 16×16 dibujado con primitivas `egui::Shape`, sin glifos Unicode. |
+| `Icon::paint(self, ui, rect, color)` | `pub fn(&egui::Ui, egui::Rect, egui::Color32)` | Dibuja el símbolo escalado dentro de `rect`. |
+| `icon` / `icon_button` / `pill_button` / `icon_only_button` | `pub fn(&mut egui::Ui, ...) -> egui::Response` | Widgets con icono: símbolo suelto, pastilla 32 px (radio 17), pastilla con altura explícita y botón cuadrado. |
+| `card_frame` / `card_header` / `option_row` / `tint` / `rect_outline` | `pub fn(...)` | Tarjeta radio 18, cabecera con icono, fila de opción y utilidades de color. |
 
 ## `src/ui/mod.rs`
 
@@ -234,12 +279,12 @@ Declaraciones públicas: `config`, `emulation`, `frameskip`, `html_wallpaper`, `
 | Archivo | Función | Contrato |
 |---|---|---|
 | `menu_bar.rs` | `draw_menu_bar(&mut self, root: &mut egui::Ui)` | `egui::MenuBar` (`Archivo`, `Emulación`, `Ver`, `Herramientas`, `Ayuda`), toolbar configurable, FPS, acciones de sesión. |
-| | `draw_sidebar(&mut self, ui)` | Panel lateral estilo Lichii: filtros con contadores, raíces de juegos, modo de consola, herramientas, guardados Lichii y autoload. |
+| | `draw_sidebar(&mut self, ui)` | Panel lateral estilo Romaslator: filtros con contadores, raíces de juegos, modo de consola, opciones, Amiibo, lanzamiento en pantalla completa/ocultar ventana, guardados y autoload. |
 | | `draw_status_bar(&mut self, root)` | Línea de estado: mensaje, frame-skip, FPS, mods y juegos. |
 | | `add_games_dialog`, `rescan_library`, `restore_pine_theme` | Diálogo de juegos (`nsp/xci/nro/nca/nup`), reescaneo y restauración del tema pino mate. |
 | `library_view.rs` | `draw_library(&mut self, ui)` | Cabecera de filtro, cuadrícula/lista con scroll limitado y panel de detalles fijo abajo. |
 | | `draw_library_grid`, `draw_library_list`, `game_context_menu` | Portadas 2:3 con `cover_texture` cacheada, filas compactas y menú contextual (iniciar, favorito, guardados, mods, carpeta, informe). |
-| | `draw_game_details(&mut self, ui)` | Favorito, lanzar, abrir carpetas de Lichii, override de resolución, addons y notas por juego. |
+| | `draw_game_details(&mut self, ui)` | Favorito, lanzar en pantalla completa, abrir carpetas de guardados y mods, override de resolución, addons y notas por juego. |
 | | `cover_texture`, `truncate(&str, usize) -> String`, `open_in_explorer(&Path) -> Result<(), String>` | Caché de texturas por `title_id:ruta`, recorte de texto y `explorer`/`xdg-open`. |
 | `advanced_graphics.rs` | `draw_advanced_graphics(&mut self, ui)` | Cabecera con *Restablecer gráficos* y *Aplicar recomendados*, y tres secciones. |
 | | `apply_recommended_graphics(&mut self)` | Restaura perfil recomendado incluyendo `FrameSkipConfig::default()`. |
@@ -254,5 +299,7 @@ Declaraciones públicas: `config`, `emulation`, `frameskip`, `html_wallpaper`, `
 | `system_view.rs` | `draw_system(&mut self, ui)` | Consola/región/idioma, audio, controles, rutas editables, raíces de biblioteca, firmware/claves y ranuras 1–8. |
 | `import_view.rs` | `draw_import(&mut self, ui)` | Lista de perfiles detectados, selección de modo y ejecución de `execute_import`. |
 | | `draw_import_wizard(&mut self, ctx)` | Modal de primera ejecución y recuperación de importación interrumpida. |
-| `logs_view.rs` | `draw_logs(&mut self, ui)` | Telemetría de sesión (FPS EMA, EMA ms, p95, saltos, presentados/total, GPU, PID), controles y log filtrable. |
+| `logs_view.rs` | `draw_logs(&mut self, ui)` | Telemetría de sesión (FPS EMA, EMA ms, p95, saltos, presentados/total, GPU, PID), controles vectoriales y log filtrable. |
 | | `draw_report_editor(&mut self, ctx)` | Modal para revisar y editar el `CompatibilityReport` antes de enviarlo. |
+| `options_view.rs` | `draw_options(&mut self, ui)` | Navegación por 14 secciones, buscador, widgets tipados y pestaña Jugadores 0–9 del catálogo completo. |
+| `amiibo_view.rs` | `draw_amiibo(&mut self, ui)` | Bóveda NTAG215, importar, ID aleatorio, montar/desmontar, info, formatear con copia, restaurar y lista de copias. |
