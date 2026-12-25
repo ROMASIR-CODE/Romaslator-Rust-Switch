@@ -1,8 +1,8 @@
 # Arquitectura de Romaslator
 
-**Versión documentada:** 1.0.4 · **Plataforma objetivo:** Windows x64 · **Edición:** Rust 2021
+**Versión documentada:** 1.0.5 · **Plataforma objetivo:** Windows x64 · **Edición:** Rust 2021
 
-Este documento describe la estructura en capas, la secuencia de arranque, los flujos de ejecución por frame, el ciclo de vida de la sesión de emulación, el modelo de persistencia y los límites de seguridad operativa de Romaslator. Las cifras y contratos se corresponden con los 36 módulos Rust del repositorio (16 703 líneas, 56 pruebas unitarias).
+Este documento describe la estructura en capas, la secuencia de arranque, los flujos de ejecución por frame, el ciclo de vida de la sesión de emulación, el modelo de persistencia y los límites de seguridad operativa de Romaslator. Las cifras y contratos se corresponden con los 36 módulos Rust del repositorio (16 995 líneas, 56 pruebas unitarias).
 
 ---
 
@@ -78,7 +78,7 @@ La dirección de dependencias es **acíclica**: `src/ui/*` depende de los módul
 El bucle `logic(dt)` ejecuta, en orden, las siguientes operaciones:
 
 1. **Acotación temporal.** `dt` se limita al intervalo `[0.001, 0.25]` s antes de propagarse a animaciones y filtros.
-2. **Sesión activa.** Si existe `EmulationSession` en estado `Running`, se invoca `poll_core()` y `session.tick(frame_ms)`:
+2. **Sesión activa.** Si existe `EmulationSession` en estado `Running`, se invoca `poll_core()` y `session.tick(frame_ms)`: `poll_core` comprueba `try_wait()` y, tras el margen de arranque (3 s), `core_window_alive(pid)`; si la ventana visible del juego desaparece durante 450 ms, `stop()` termina únicamente el PID del núcleo propio y se limpia `EMBEDDED_CORE`, evitando que quede un emulador invisible.
    - En modo barra de juego, `frame_ms` se deriva de `LAST_CORE_FPS` (`1000 / fps`), cargado atómicamente desde `retitle_core_window`; fuera de ese modo se usa `raw_dt_ms`.
    - `session.tick` delega en `AdaptiveFrameSkip::on_frame` con el `FrameSkipConfig` reconstruido por `SettingsBridge` desde `CoreSettings`.
    - La cadencia de repintado es de 66 ms durante los primeros 4 s, 100 ms con barra visible, 250 ms con barra oculta y 16 ms en el menú principal.
@@ -126,7 +126,7 @@ El bucle `logic(dt)` ejecuta, en orden, las siguientes operaciones:
 
 ### 6.3. Arranque, incrustación y retilado
 
-`core_bridge::launch_core` resuelve el núcleo mediante `find_core` (configuración explícita, `ROMASLATOR_CORE`, ejecutable junto a la aplicación, rutas de `C:\Games\Switch` y directorios de programa), fija `EDEN_APPDATA_ROAMING = config_dir()/core`, pasa `-c <ini> -g <juego>` más `-u`/`-d` si procede y lanza el proceso con `CREATE_NO_WINDOW` y `Stdio::null()`, sin `-f`.
+`core_bridge::launch_core` resuelve el núcleo mediante `find_core` (configuración explícita, `ROMASLATOR_CORE`, ejecutable junto a la aplicación, rutas de `C:\Games\Switch` y directorios de programa); `prepare_core_executable` lo replica en `config_dir()/core/bin/romaslator-core.exe` junto con `qt.conf` y `plugins/`, preservando `VS_FIXEDFILEINFO` y reescribiendo `VS_VERSION_INFO` a Romaslator mediante `BeginUpdateResourceW`/`UpdateResourceW`/`EndUpdateResourceW`. A continuación fija `EDEN_APPDATA_ROAMING = config_dir()/core`, antepone el directorio del núcleo a `PATH` para resolver sus DLLs, pasa `-c <ini> -g <juego>` más `-u`/`-d` si procede y lanza el proceso con `CREATE_NO_WINDOW` y `Stdio::null()`, sin `-f`.
 
 `BootWatcher` espera la ventana del juego y `embed_core_window` la incrusta como hijo bajo la barra compacta. `retitle_core_window` extrae los FPS del título original (`parse_caption_fps` → `LAST_CORE_FPS`) y reescribe el título a `Romaslator — <título>`, aplicando además el icono propio a las ventanas del PID.
 

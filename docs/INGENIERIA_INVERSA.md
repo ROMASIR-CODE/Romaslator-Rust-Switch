@@ -1,6 +1,6 @@
 # Análisis técnico y decisiones de adaptación
 
-**Versión documentada:** 1.0.4 · **Ámbito:** comportamiento observable del núcleo compatible con Switch 1 / Switch 2 y su traducción a la capa Rust de Romaslator
+**Versión documentada:** 1.0.5 · **Ámbito:** comportamiento observable del núcleo compatible con Switch 1 / Switch 2 y su traducción a la capa Rust de Romaslator
 
 Este documento registra las fuentes de referencia analizadas, el mapa entre las capacidades del núcleo y los módulos implementados en Romaslator, y las decisiones de arquitectura adoptadas para lograr un frontend independiente, aislado y sin marcas de terceros.
 

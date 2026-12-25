@@ -1,8 +1,8 @@
 # Registro de asistencia de IA
 
-**Versión documentada:** 1.0.4 · **Modelo:** Big Pickle · **Alcance:** arquitectura, implementación, depuración, verificación y documentación de Romaslator
+**Versión documentada:** 1.0.5 · **Modelo:** Big Pickle · **Alcance:** arquitectura, implementación, depuración, verificación y documentación de Romaslator
 
-El desarrollo de Romaslator contó con asistencia técnica del modelo **Big Pickle**, integrado en el entorno de trabajo del autor (`OpenCode`) durante las fases de análisis del núcleo de referencia, diseño del frontend Rust, resolución de incidencias, generación de documentación y preparación de la release `v1.0.4`. La autoría, la revisión de decisiones de alcance, las pruebas sobre ejecuciones reales y la publicación corresponden a **Roma `<roma@users.noreply.github.com>`**.
+El desarrollo de Romaslator contó con asistencia técnica del modelo **Big Pickle**, integrado en el entorno de trabajo del autor (`OpenCode`) durante las fases de análisis del núcleo de referencia, diseño del frontend Rust, resolución de incidencias, generación de documentación y preparación de la release `v1.0.5`. La autoría, la revisión de decisiones de alcance, las pruebas sobre ejecuciones reales y la publicación corresponden a **Roma `<roma@users.noreply.github.com>`**.
 
 Este documento enumera los puntos concretos en los que intervino el modelo, las decisiones técnicas derivadas y la evidencia verificable en el repositorio. No se atribuye al modelo la totalidad del proyecto: el diseño general, la selección de funcionalidades, la validación en máquina real y el criterio de publicación son del autor.
 
@@ -63,12 +63,18 @@ Este documento enumera los puntos concretos en los que intervino el modelo, las 
 ## 8. Resto de módulos de dominio y vistas
 
 - **Trabajo realizado.** Implementación de los subsistemas que completan la sesión: biblioteca y escáner (`src/library.rs`, 467 líneas), migración única de perfiles (`src/import.rs`, 556 líneas), Mod Store con ZIP atómico y SHA256 (`src/mod_store.rs`, 468 líneas), bóveda NTAG215 (`src/amiibo.rs`, 339 líneas), temas y fondos (`src/theme.rs`, `src/wallpaper.rs`, `src/html_wallpaper.rs`, 636 / 692 / 537 líneas), benchmark (`src/benchmark.rs`, 318 líneas) y las 15 vistas y diálogos restantes bajo `src/ui/`.
-- **Evidencia.** Inventario completo con números de línea y secciones en `docs/ARCHIVOS.md`; 530 declaraciones públicas extraídas del fuente en `docs/FUNCIONES.md`; contratos y límites en `docs/ARQUITECTURA.md`.
+- **Evidencia.** Inventario completo con números de línea y secciones en `docs/ARCHIVOS.md`; 534 declaraciones públicas extraídas del fuente en `docs/FUNCIONES.md`; contratos y límites en `docs/ARQUITECTURA.md`.
 
 ## 9. Empaquetado, capturas y documentación técnica
 
-- **Trabajo realizado.** Preparación del paquete portable `Romaslator-v1.0.4-win64-portable.zip` (`romaslator.exe` sin consola, recursos e icono), recorte y validación por OCR de **10 capturas PNG** de la interfaz y de una partida real, generación sistemática de `docs/FUNCIONES.md` desde las declaraciones `pub` del código y redacción del registro formal de ingeniería (`README.md`, `docs/ARQUITECTURA.md`, `docs/ARCHIVOS.md`, `docs/INGENIERIA_INVERSA.md`, `docs/ASISTENCIA_IA.md` y `TODO.md`).
-- **Evidencia.** Commit `6ec5279` etiquetado `v1.0.4` y release `497555439`; `README.md` y galería alineados a `v1.0.4`; auditoría de codificación UTF-8 sin caracteres corruptos en todos los markdowns.
+- **Trabajo realizado.** Preparación del paquete portable `Romaslator-v1.0.5-win64-portable.zip` (`romaslator.exe` sin consola, recursos e icono), recorte y validación por OCR de **10 capturas PNG** de la interfaz y de una partida real, generación sistemática de `docs/FUNCIONES.md` desde las declaraciones `pub` del código y redacción del registro formal de ingeniería (`README.md`, `docs/ARQUITECTURA.md`, `docs/ARCHIVOS.md`, `docs/INGENIERIA_INVERSA.md`, `docs/ASISTENCIA_IA.md` y `TODO.md`).
+- **Evidencia.** Commit `6ec5279` etiquetado `v1.0.4` y release `497555439`; documentación alineada a `v1.0.5`; auditoría de codificación UTF-8 sin caracteres corruptos en todos los markdowns.
+
+
+## 9b. Identidad del proceso del núcleo y cierre de la ventana de juego (1.0.5)
+
+- **Trabajo realizado.** `core_bridge::prepare_core_executable` instala una copia propia del núcleo en `config_dir()/core/bin/romaslator-core.exe` con `qt.conf` y `plugins/`, preserva `VS_FIXEDFILEINFO` y reescribe `VS_VERSION_INFO` a Romaslator, de modo que el Administrador de tareas muestra `Romaslator` en lugar del nombre descriptivo de terceros. `launch_core` antepone el directorio del núcleo a `PATH` para resolver sus DLLs y mantiene `EDEN_APPDATA_ROAMING` en `config_dir()/core`. `core_bridge::core_window_alive` y `EmulationSession::poll_core` vigilan la ventana visible del PID propio y, si desaparece tras el margen de arranque, ejecutan `stop()` sobre ese único PID y limpian `EMBEDDED_CORE`, devolviendo la interfaz a la biblioteca sin dejar un núcleo invisible.
+- **Evidencia.** `cargo test --offline` 56/56, `cargo build --release --offline` limpio, arranque de Star Fox con `romaslator-core.exe` (descripción `Romaslator`, versión `1.0.5`) y terminación verificada tras `WM_CLOSE` sobre la ventana `SDL_app` del juego.
 
 ---
 
@@ -82,4 +88,4 @@ Este documento enumera los puntos concretos en los que intervino el modelo, las 
 | Documentación y generación de catálogos | Redacción formal y extracción automatizada de firmas | Revisión de cifras, publicación y mantenimiento |
 | Release y verificación | Scripts de empaquetado y comprobación `cargo test` / `cargo build` | Tag, release, publicación y validación final |
 
-La verificación automática ejecutada sobre `v1.0.4` arroja `cargo test --offline` con **56/56 pruebas superadas**, `cargo check --all-targets` y `cargo build --release --offline` sin advertencias. Las comprobaciones funcionales sobre partidas reales y la validación de las capturas las realizó el autor en su máquina de pruebas.
+La verificación automática ejecutada sobre `v1.0.5` arroja `cargo test --offline` con **56/56 pruebas superadas**, `cargo check --all-targets` y `cargo build --release --offline` sin advertencias. Las comprobaciones funcionales sobre partidas reales y la validación de las capturas las realizó el autor en su máquina de pruebas.

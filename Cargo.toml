@@ -1,6 +1,6 @@
 [package]
 name = "romaslator"
-version = "1.0.4"
+version = "1.0.5"
 edition = "2021"
 description = "Romaslator — Switch / Switch 2 emulator frontend, mod store and adaptive frame-skip core"
 license = "GPL-3.0-only"

@@ -1,6 +1,6 @@
 # Catálogo de tipos y funciones públicas
 
-**Versión documentada:** 1.0.4 · **Fuente:** declaraciones `pub` extraídas directamente de los 36 archivos de `src/`.
+**Versión documentada:** 1.0.5 · **Fuente:** declaraciones `pub` extraídas directamente de los 36 archivos de `src/`.
 
 Cada entrada conserva la firma literal del código fuente y el número de línea. Los contratos de comportamiento, los límites y el orden de ejecución se describen en [`ARQUITECTURA.md`](ARQUITECTURA.md). Las declaraciones FFI de Win32 y COM se agrupan al final de los módulos que las contienen.
 
@@ -220,87 +220,91 @@ Frontera con el núcleo: resolución del binario, aislamiento por `EDEN_APPDATA_
 ### Tipos
 
 - `L34: pub enum Hotkey`
-- `L699: pub type Hwnd = *mut c_void`
-- `L700: pub type HInstance = *mut c_void`
-- `L701: pub type HHook = *mut c_void`
-- `L702: pub type Wparam = usize`
-- `L703: pub type Lparam = isize`
-- `L704: pub type Lresult = isize`
-- `L710: pub struct Rect`
-- `L719: pub struct MonitorInfoW`
-- `L728: pub struct Point`
-- `L735: pub struct Msg`
-- `L747: pub struct KbdLlHookStruct`
-- `L1077: pub struct BootWatcher`
-- `L1116: pub struct BootWatcher`
-- `L1128: pub struct F11Watcher`
+- `L925: pub type Hwnd = *mut c_void`
+- `L926: pub type HInstance = *mut c_void`
+- `L927: pub type HHook = *mut c_void`
+- `L928: pub type Wparam = usize`
+- `L929: pub type Lparam = isize`
+- `L930: pub type Lresult = isize`
+- `L936: pub struct Rect`
+- `L945: pub struct MonitorInfoW`
+- `L954: pub struct Point`
+- `L961: pub struct Msg`
+- `L973: pub struct KbdLlHookStruct`
+- `L1319: pub struct BootWatcher`
+- `L1361: pub struct BootWatcher`
+- `L1373: pub struct F11Watcher`
 
 ### Funciones y métodos
 
 - `L45: pub fn core_data_root() -> PathBuf`
 - `L51: pub fn core_keys_dir() -> PathBuf`
 - `L56: pub fn find_core(core_executable: Option<&Path>) -> Option<PathBuf>`
-- `L118: pub fn base_config_lines() -> Vec<String>`
-- `L156: pub fn set_ini_value(lines: &mut Vec<String>, section: &str, key: &str, value: &str)`
-- `L291: pub fn apply_audio_settings(lines: &mut Vec<String>, audio: &SystemConfig)`
-- `L314: pub fn apply_frameskip_settings(lines: &mut Vec<String>, settings: &CoreSettings)`
-- `L349: pub fn apply_brand_settings(lines: &mut Vec<String>)`
-- `L380: pub fn write_core_config(settings: &CoreSettings) -> Result<PathBuf, String>`
-- `L549: pub fn parse_caption_fps(caption: &str) -> Option<u32>`
-- `L616: pub fn retitle_core_window(pid: u32, title: &str) -> bool`
-- `L691: pub fn retitle_core_window(_pid: u32, _title: &str) -> bool`
-- `L760: pub fn IsWindowVisible(hWnd: Hwnd) -> c_int`
-- `L778: pub fn CallNextHookEx(hhk: HHook, nCode: c_int, wParam: Wparam, lParam: Lparam) -> Lresult`
-- `L779: pub fn UnhookWindowsHookEx(hhk: HHook) -> c_int`
-- `L780: pub fn GetModuleHandleW(lpModuleName: *const u16) -> HInstance`
-- `L781: pub fn GetCurrentThreadId() -> u32`
-- `L782: pub fn GetMessageW(lpMsg: *mut Msg, hWnd: Hwnd, wMsgFilterMin: c_uint, wMsgFilterMax: c_uint, ) -> c_int`
-- `L788: pub fn PostThreadMessageW(idThread: u32, msg: c_uint, wParam: Wparam, lParam: Lparam, ) -> c_int`
-- `L794: pub fn GetAsyncKeyState(vKey: c_int) -> u16`
-- `L795: pub fn GetClientRect(hWnd: Hwnd, lpRect: *mut Rect) -> c_int`
-- `L796: pub fn GetParent(hWnd: Hwnd) -> Hwnd`
-- `L797: pub fn SetParent(hWnd: Hwnd, hWndParent: Hwnd) -> Hwnd`
-- `L800: pub fn MonitorFromWindow(hWnd: Hwnd, dwFlags: c_uint) -> Hwnd`
-- `L801: pub fn GetMonitorInfoW(hMonitor: Hwnd, lpMonitorInfo: *mut MonitorInfoW) -> c_int`
-- `L802: pub fn GetSystemMetrics(nIndex: c_int) -> c_int`
-- `L809: pub fn work_area_px() -> Option<[i32; 4]>`
-- `L844: pub fn work_area_px() -> Option<[i32; 4]>`
-- `L923: pub fn reset_embedded_core()`
-- `L928: pub fn reset_embedded_core()`
-- `L932: pub fn core_window_caption(pid: u32) -> Option<String>`
-- `L940: pub fn core_window_caption(_pid: u32) -> Option<String>`
-- `L946: pub fn game_window_rect(_pid: u32) -> Option<[f32; 4]>`
-- `L958: pub fn game_window_rect(_pid: u32) -> Option<[f32; 4]>`
-- `L963: pub fn set_bar_offset_px(px: i32)`
-- `L969: pub fn mark_launched_fullscreen()`
-- `L974: pub fn mark_launched_fullscreen()`
-- `L977: pub fn game_fullscreen() -> bool`
-- `L982: pub fn game_fullscreen() -> bool`
-- `L987: pub fn set_game_fullscreen(on: bool)`
-- `L992: pub fn set_game_fullscreen(_on: bool)`
-- `L999: pub fn embed_core_window(pid: u32, title: &str) -> Option<[f32; 4]>`
-- `L1061: pub fn embed_core_window(_pid: u32, _title: &str) -> Option<[f32; 4]>`
-- `L1066: pub fn reset_fullscreen_state()`
-- `L1071: pub fn reset_fullscreen_state()`
-- `L1084: pub fn install(pid: u32, title: String) -> Self`
-- `L1120: pub fn install(_pid: u32, _title: String) -> Self`
-- `L1137: pub fn install() -> Option<Self>`
-- `L1255: pub fn launch_core(core: &Path, settings: &CoreSettings, ini: &Path, cli: &CliArgs, ) -> Result<Child, String>`
-- `L1290: pub fn watch_logged_title_id(old_title_id: String) -> std::sync::mpsc::Receiver<(String, String, String)>`
+- `L83: pub fn prepare_core_executable(source: &Path) -> Result<PathBuf, String>`
+- `L300: pub fn prepare_core_executable(source: &Path) -> Result<PathBuf, String>`
+- `L344: pub fn base_config_lines() -> Vec<String>`
+- `L382: pub fn set_ini_value(lines: &mut Vec<String>, section: &str, key: &str, value: &str)`
+- `L517: pub fn apply_audio_settings(lines: &mut Vec<String>, audio: &SystemConfig)`
+- `L540: pub fn apply_frameskip_settings(lines: &mut Vec<String>, settings: &CoreSettings)`
+- `L575: pub fn apply_brand_settings(lines: &mut Vec<String>)`
+- `L606: pub fn write_core_config(settings: &CoreSettings) -> Result<PathBuf, String>`
+- `L775: pub fn parse_caption_fps(caption: &str) -> Option<u32>`
+- `L842: pub fn retitle_core_window(pid: u32, title: &str) -> bool`
+- `L917: pub fn retitle_core_window(_pid: u32, _title: &str) -> bool`
+- `L986: pub fn IsWindowVisible(hWnd: Hwnd) -> c_int`
+- `L1004: pub fn CallNextHookEx(hhk: HHook, nCode: c_int, wParam: Wparam, lParam: Lparam) -> Lresult`
+- `L1005: pub fn UnhookWindowsHookEx(hhk: HHook) -> c_int`
+- `L1006: pub fn GetModuleHandleW(lpModuleName: *const u16) -> HInstance`
+- `L1007: pub fn GetCurrentThreadId() -> u32`
+- `L1008: pub fn GetMessageW(lpMsg: *mut Msg, hWnd: Hwnd, wMsgFilterMin: c_uint, wMsgFilterMax: c_uint, ) -> c_int`
+- `L1014: pub fn PostThreadMessageW(idThread: u32, msg: c_uint, wParam: Wparam, lParam: Lparam, ) -> c_int`
+- `L1020: pub fn GetAsyncKeyState(vKey: c_int) -> u16`
+- `L1021: pub fn GetClientRect(hWnd: Hwnd, lpRect: *mut Rect) -> c_int`
+- `L1022: pub fn GetParent(hWnd: Hwnd) -> Hwnd`
+- `L1023: pub fn SetParent(hWnd: Hwnd, hWndParent: Hwnd) -> Hwnd`
+- `L1026: pub fn MonitorFromWindow(hWnd: Hwnd, dwFlags: c_uint) -> Hwnd`
+- `L1027: pub fn GetMonitorInfoW(hMonitor: Hwnd, lpMonitorInfo: *mut MonitorInfoW) -> c_int`
+- `L1028: pub fn GetSystemMetrics(nIndex: c_int) -> c_int`
+- `L1035: pub fn work_area_px() -> Option<[i32; 4]>`
+- `L1070: pub fn work_area_px() -> Option<[i32; 4]>`
+- `L1152: pub fn reset_embedded_core()`
+- `L1157: pub fn reset_embedded_core()`
+- `L1163: pub fn core_window_alive(pid: u32) -> bool`
+- `L1168: pub fn core_window_alive(_pid: u32) -> bool`
+- `L1174: pub fn core_window_caption(pid: u32) -> Option<String>`
+- `L1182: pub fn core_window_caption(_pid: u32) -> Option<String>`
+- `L1188: pub fn game_window_rect(_pid: u32) -> Option<[f32; 4]>`
+- `L1200: pub fn game_window_rect(_pid: u32) -> Option<[f32; 4]>`
+- `L1205: pub fn set_bar_offset_px(px: i32)`
+- `L1211: pub fn mark_launched_fullscreen()`
+- `L1216: pub fn mark_launched_fullscreen()`
+- `L1219: pub fn game_fullscreen() -> bool`
+- `L1224: pub fn game_fullscreen() -> bool`
+- `L1229: pub fn set_game_fullscreen(on: bool)`
+- `L1234: pub fn set_game_fullscreen(_on: bool)`
+- `L1241: pub fn embed_core_window(pid: u32, title: &str) -> Option<[f32; 4]>`
+- `L1303: pub fn embed_core_window(_pid: u32, _title: &str) -> Option<[f32; 4]>`
+- `L1308: pub fn reset_fullscreen_state()`
+- `L1313: pub fn reset_fullscreen_state()`
+- `L1326: pub fn install(pid: u32, title: String) -> Self`
+- `L1365: pub fn install(_pid: u32, _title: String) -> Self`
+- `L1382: pub fn install() -> Option<Self>`
+- `L1500: pub fn launch_core(core: &Path, settings: &CoreSettings, ini: &Path, cli: &CliArgs, runtime_dir: Option<&Path>, ) -> Result<Child, String>`
+- `L1548: pub fn watch_logged_title_id(old_title_id: String) -> std::sync::mpsc::Receiver<(String, String, String)>`
 
 ### Declaraciones FFI
 
-- `L705: pub type EnumProc = unsafe extern "system" fn(Hwnd, Lparam) -> c_int`
-- `L706: pub type HookProc = unsafe extern "system" fn(c_int, Wparam, Lparam) -> Lresult`
-- `L757: pub fn EnumWindows(lpEnumFunc: Option<EnumProc>, lParam: Lparam) -> c_int`
-- `L758: pub fn EnumChildWindows(hWndParent: Hwnd, lpEnumFunc: Option<EnumProc>, lParam: Lparam) -> c_int`
-- `L759: pub fn GetWindowThreadProcessId(hWnd: Hwnd, lpdwProcessId: *mut u32) -> u32`
-- `L761: pub fn GetWindowTextW(hWnd: Hwnd, lpString: *mut u16, nMaxCount: c_int) -> c_int`
-- `L762: pub fn GetWindowRect(hWnd: Hwnd, lpRect: *mut Rect) -> c_int`
-- `L763: pub fn SetWindowPos(hWnd: Hwnd, hWndInsertAfter: Hwnd, x: c_int, y: c_int, cx: c_int, cy: c_int, uFlags: c_uint, ) -> c_int`
-- `L772: pub fn SetWindowsHookExW(idHook: c_int, lpfn: Option<HookProc>, hmod: HInstance, dwThreadId: u32, ) -> HHook`
-- `L798: pub fn GetWindowLongPtrW(hWnd: Hwnd, nIndex: c_int) -> isize`
-- `L799: pub fn SetWindowLongPtrW(hWnd: Hwnd, nIndex: c_int, dwNewLong: isize) -> isize`
+- `L931: pub type EnumProc = unsafe extern "system" fn(Hwnd, Lparam) -> c_int`
+- `L932: pub type HookProc = unsafe extern "system" fn(c_int, Wparam, Lparam) -> Lresult`
+- `L983: pub fn EnumWindows(lpEnumFunc: Option<EnumProc>, lParam: Lparam) -> c_int`
+- `L984: pub fn EnumChildWindows(hWndParent: Hwnd, lpEnumFunc: Option<EnumProc>, lParam: Lparam) -> c_int`
+- `L985: pub fn GetWindowThreadProcessId(hWnd: Hwnd, lpdwProcessId: *mut u32) -> u32`
+- `L987: pub fn GetWindowTextW(hWnd: Hwnd, lpString: *mut u16, nMaxCount: c_int) -> c_int`
+- `L988: pub fn GetWindowRect(hWnd: Hwnd, lpRect: *mut Rect) -> c_int`
+- `L989: pub fn SetWindowPos(hWnd: Hwnd, hWndInsertAfter: Hwnd, x: c_int, y: c_int, cx: c_int, cy: c_int, uFlags: c_uint, ) -> c_int`
+- `L998: pub fn SetWindowsHookExW(idHook: c_int, lpfn: Option<HookProc>, hmod: HInstance, dwThreadId: u32, ) -> HHook`
+- `L1024: pub fn GetWindowLongPtrW(hWnd: Hwnd, nIndex: c_int) -> isize`
+- `L1025: pub fn SetWindowLongPtrW(hWnd: Hwnd, nIndex: c_int, dwNewLong: isize) -> isize`
 
 ---
 
@@ -317,8 +321,8 @@ Ciclo de vida de la sesión de emulación: `CoreSettings`, inspección de firmwa
 - `L232: pub enum CompatibilityStatus`
 - `L257: pub struct CompatibilityReport`
 - `L307: pub struct EmulationSession`
-- `L326: pub struct SaveSlot`
-- `L653: pub struct CliArgs`
+- `L327: pub struct SaveSlot`
+- `L687: pub struct CliArgs`
 
 ### Funciones y métodos
 
@@ -332,20 +336,20 @@ Ciclo de vida de la sesión de emulación: `CoreSettings`, inspección de firmwa
 - `L226: pub fn format(&self) -> String`
 - `L243: pub fn label(self) -> &'static str`
 - `L282: pub fn host_gpu_name() -> String`
-- `L335: pub fn legacy_save_dir(title_id: &str) -> Option<PathBuf>`
-- `L360: pub fn start(game: GameEntry, cfg: &AppConfig, mod_paths: Vec<PathBuf>, cli: &CliArgs) -> Self`
-- `L448: pub fn core_running(&self) -> bool`
-- `L454: pub fn poll_core(&mut self)`
-- `L471: pub fn log(&mut self, line: LogLine)`
-- `L479: pub fn tick(&mut self, raw_dt_ms: f32) -> bool`
-- `L497: pub fn pause(&mut self)`
-- `L502: pub fn resume(&mut self)`
-- `L507: pub fn stop(&mut self)`
-- `L536: pub fn save_state(&mut self, slot: u32, cfg: &AppConfig) -> Result<SaveSlot, String>`
-- `L564: pub fn load_state(&mut self, slot: u32, cfg: &AppConfig) -> Result<(), String>`
-- `L597: pub fn compatibility_report(&self) -> CompatibilityReport`
-- `L668: pub fn parse() -> Self`
-- `L672: pub fn from_iter<I: IntoIterator<Item = String>>(args: I) -> Self`
+- `L336: pub fn legacy_save_dir(title_id: &str) -> Option<PathBuf>`
+- `L361: pub fn start(game: GameEntry, cfg: &AppConfig, mod_paths: Vec<PathBuf>, cli: &CliArgs) -> Self`
+- `L465: pub fn core_running(&self) -> bool`
+- `L472: pub fn poll_core(&mut self)`
+- `L505: pub fn log(&mut self, line: LogLine)`
+- `L513: pub fn tick(&mut self, raw_dt_ms: f32) -> bool`
+- `L531: pub fn pause(&mut self)`
+- `L536: pub fn resume(&mut self)`
+- `L541: pub fn stop(&mut self)`
+- `L570: pub fn save_state(&mut self, slot: u32, cfg: &AppConfig) -> Result<SaveSlot, String>`
+- `L598: pub fn load_state(&mut self, slot: u32, cfg: &AppConfig) -> Result<(), String>`
+- `L631: pub fn compatibility_report(&self) -> CompatibilityReport`
+- `L702: pub fn parse() -> Self`
+- `L706: pub fn from_iter<I: IntoIterator<Item = String>>(args: I) -> Self`
 
 ---
 

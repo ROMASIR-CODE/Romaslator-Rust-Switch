@@ -1,8 +1,8 @@
-# Trabajo abierto — Romaslator v1.0.4
+# Trabajo abierto — Romaslator v1.0.5
 
-**Registro de ingeniería** · Lista ordenada por dependencia técnica. Las capacidades ya implementadas se documentan en [`docs/FUNCIONES.md`](docs/FUNCIONES.md), con los contratos y límites en [`docs/ARQUITECTURA.md`](docs/ARQUITECTURA.md) y la correspondencia con el núcleo de referencia en [`docs/INGENIERIA_INVERSA.md`](docs/INGENIERIA_INVERSA.md). El estado verificado de `v1.0.4` consta en [`README.md`](README.md).
+**Registro de ingeniería** · Lista ordenada por dependencia técnica. Las capacidades ya implementadas se documentan en [`docs/FUNCIONES.md`](docs/FUNCIONES.md), con los contratos y límites en [`docs/ARQUITECTURA.md`](docs/ARQUITECTURA.md) y la correspondencia con el núcleo de referencia en [`docs/INGENIERIA_INVERSA.md`](docs/INGENIERIA_INVERSA.md). El estado verificado de `v1.0.5` consta en [`README.md`](README.md).
 
-## 1. Estado verificado de la versión 1.0.4
+## 1. Estado verificado de la versión 1.0.5
 
 | Ámbito | Implementación cerrada |
 |---|---|
@@ -14,7 +14,7 @@
 | Identificación de títulos | `watch_logged_title_id` promueve `CUSTOM-*` al `title_id` real del log aislado y dispara `ArtworkRequest::AutoById` |
 | Arte y banner | Búsqueda por ID (nlib, Steam, SteamGridDB con clave personal), 5 categorías, caché de 7 días, WinHTTP con `HTTP_QUERY_FLAG_NUMBER`, banner del juego seleccionado en `Order::Background` con crossfade |
 | Datos y servicios propios | Migración única sellada por `legacy_data_migrated`, bóveda Amiibo NTAG215, Mod Store con ZIP atómico y SHA256, `prod.keys`/`title.keys` propios sincronizados al núcleo, actualizador semver desde GitHub Releases |
-| Verificación | `cargo test --offline`: 56/56; `cargo check --all-targets` y `cargo build --release --offline` sin advertencias; paquete `Romaslator-v1.0.4-win64-portable.zip` publicado en el release `v1.0.4`; validación manual sobre Star Fox (71 FPS), Pokopia y Pokémon BD/SP |
+| Verificación | `cargo test --offline`: 56/56; `cargo check --all-targets` y `cargo build --release --offline` sin advertencias; paquete `Romaslator-v1.0.5-win64-portable.zip` publicado en el release `v1.0.5`; validación manual sobre Star Fox (71 FPS), Pokopia y Pokémon BD/SP |
 
 ## 2. Núcleo de emulación nativo
 

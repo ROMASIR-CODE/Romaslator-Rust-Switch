@@ -9,7 +9,7 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use std::process::Child;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum SessionState {
@@ -320,6 +320,7 @@ pub struct EmulationSession {
     pub core_path: Option<PathBuf>,
     pub core_config_path: Option<PathBuf>,
     core_child: Option<Child>,
+    window_missing_since: Option<Instant>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -395,28 +396,43 @@ impl EmulationSession {
         )));
 
         match crate::core_bridge::find_core(cfg.core_executable.as_deref()) {
-            Some(core) => match crate::core_bridge::write_core_config(&settings) {
-                Ok(ini) => match crate::core_bridge::launch_core(&core, &settings, &ini, cli) {
-                    Ok(child) => {
-                        external_pid = Some(child.id());
-                        logs.push(LogLine::info(format!(
-                            "Núcleo nativo iniciado: {} (PID {}) · config {}",
-                            core.display(), child.id(), ini.display()
-                        )));
-                        core_path = Some(core);
-                        core_config_path = Some(ini);
-                        core_child = Some(child);
-                    }
+            Some(core) => {
+                let runtime_dir = core.parent().map(Path::to_path_buf);
+                match crate::core_bridge::prepare_core_executable(&core) {
+                    Ok(branded) => match crate::core_bridge::write_core_config(&settings) {
+                        Ok(ini) => match crate::core_bridge::launch_core(
+                            &branded,
+                            &settings,
+                            &ini,
+                            cli,
+                            runtime_dir.as_deref(),
+                        ) {
+                            Ok(child) => {
+                                external_pid = Some(child.id());
+                                logs.push(LogLine::info(format!(
+                                    "Núcleo nativo iniciado: {} (PID {}) · config {}",
+                                    branded.display(), child.id(), ini.display()
+                                )));
+                                core_path = Some(branded);
+                                core_config_path = Some(ini);
+                                core_child = Some(child);
+                            }
+                            Err(e) => {
+                                state = SessionState::Error;
+                                logs.push(LogLine::error(e));
+                            }
+                        },
+                        Err(e) => {
+                            state = SessionState::Error;
+                            logs.push(LogLine::error(format!("No se pudo generar la configuración del núcleo: {e}")));
+                        }
+                    },
                     Err(e) => {
                         state = SessionState::Error;
                         logs.push(LogLine::error(e));
                     }
-                },
-                Err(e) => {
-                    state = SessionState::Error;
-                    logs.push(LogLine::error(format!("No se pudo generar la configuración del núcleo: {e}")));
                 }
-            },
+            }
             None => {
                 state = SessionState::Error;
                 logs.push(LogLine::error(
@@ -441,6 +457,7 @@ impl EmulationSession {
             core_path,
             core_config_path,
             core_child,
+            window_missing_since: None,
         }
     }
 
@@ -449,8 +466,9 @@ impl EmulationSession {
         self.state == SessionState::Running && self.core_child.is_some()
     }
 
-    /// Detect when the native core process exits on its own (window closed, crash,
-    /// or game finished) and update the session state accordingly.
+    /// Detect when the native core process exits or its game window disappears
+    /// (closing the game window does not always end the SDL process on its own)
+    /// and tear down the whole process tree so no invisible core survives.
     pub fn poll_core(&mut self) {
         let Some(child) = self.core_child.as_mut() else { return };
         if let Ok(Some(status)) = child.try_wait() {
@@ -464,7 +482,23 @@ impl EmulationSession {
                 "Núcleo terminado (código {:?})",
                 status.code()
             )));
+            crate::core_bridge::reset_embedded_core();
             return;
+        }
+        let pid = self.external_pid.unwrap_or_else(|| child.id());
+        // SDL recreates its window while the swapchain comes up; ignore a short
+        // boot window and a brief gap before treating the HWND as closed.
+        if self.started.elapsed() >= Duration::from_secs(3) {
+            if crate::core_bridge::core_window_alive(pid) {
+                self.window_missing_since = None;
+            } else {
+                let since = *self.window_missing_since.get_or_insert_with(Instant::now);
+                if since.elapsed() >= Duration::from_millis(450) {
+                    self.log(LogLine::info("Ventana del juego cerrada: terminando el núcleo"));
+                    self.stop();
+                    crate::core_bridge::reset_embedded_core();
+                }
+            }
         }
     }
 

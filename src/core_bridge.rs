@@ -75,6 +75,232 @@ pub fn find_core(core_executable: Option<&Path>) -> Option<PathBuf> {
     candidates.into_iter().find(|p| p.is_file())
 }
 
+/// Copy the native core into Romaslator's own profile as `romaslator-core.exe`
+/// and rewrite its `VS_VERSION_INFO` strings so Task Manager, Explorer and the
+/// process command line report Romaslator instead of the upstream brand.
+/// The copy is refreshed only when the source binary changes.
+#[cfg(windows)]
+pub fn prepare_core_executable(source: &Path) -> Result<PathBuf, String> {
+    use std::ffi::c_void;
+    use std::os::windows::ffi::OsStrExt;
+
+    type Hmodule = *mut c_void;
+    type Hglobal = *mut c_void;
+    type Hresource = *mut c_void;
+
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn BeginUpdateResourceW(pFileName: *const u16, bDeleteExistingResources: i32) -> Hmodule;
+        fn UpdateResourceW(
+            hUpdate: Hmodule,
+            pType: *const u16,
+            pName: *const u16,
+            wLanguage: u16,
+            lpData: *const c_void,
+            cbData: u32,
+        ) -> i32;
+        fn EndUpdateResourceW(hUpdate: Hmodule, fDiscard: i32) -> i32;
+        fn LoadLibraryExW(lpLibFileName: *const u16, hFile: Hmodule, dwFlags: u32) -> Hmodule;
+        fn FreeLibrary(hLibModule: Hmodule) -> i32;
+        fn FindResourceW(hModule: Hmodule, lpName: *const u16, lpType: *const u16) -> Hresource;
+        fn LoadResource(hModule: Hmodule, hResInfo: Hresource) -> Hglobal;
+        fn LockResource(hResData: Hglobal) -> *const c_void;
+        fn SizeofResource(hModule: Hmodule, hResInfo: Hresource) -> u32;
+    }
+
+    const RT_VERSION: *const u16 = 16usize as *const u16;
+    const VERSION_RESOURCE_ID: *const u16 = 1usize as *const u16;
+    const LANG_EN_US: u16 = 1033;
+    const LOAD_LIBRARY_AS_DATAFILE: u32 = 0x0000_0002;
+    const FIXED_INFO_OFFSET: usize = 40; // 6-byte header + 16 WCHAR key, DWORD-aligned
+    const FIXED_INFO_LEN: usize = 52;
+
+    fn align4(n: usize) -> usize {
+        (n + 3) & !3
+    }
+
+    fn wide(text: &str) -> Vec<u16> {
+        text.encode_utf16().chain(std::iter::once(0)).collect()
+    }
+
+    fn version_block(key: &str, wtype: u16, value_len: u16, value: &[u8], children: &[u8]) -> Vec<u8> {
+        let key = wide(key);
+        let header_len = 6 + key.len() * 2;
+        let mut block = Vec::with_capacity(header_len + value.len() + children.len());
+        block.extend_from_slice(&0u16.to_le_bytes()); // patched with total length at the end
+        block.extend_from_slice(&value_len.to_le_bytes());
+        block.extend_from_slice(&wtype.to_le_bytes());
+        for unit in key {
+            block.extend_from_slice(&unit.to_le_bytes());
+        }
+        block.resize(align4(header_len), 0);
+        block.extend_from_slice(value);
+        block.resize(align4(block.len()), 0);
+        block.extend_from_slice(children);
+        let total = block.len() as u16;
+        block[..2].copy_from_slice(&total.to_le_bytes());
+        block
+    }
+
+    fn string_entry(key: &str, val: &str) -> Vec<u8> {
+        let units = wide(val);
+        let mut value = Vec::with_capacity(units.len() * 2);
+        for unit in units {
+            value.extend_from_slice(&unit.to_le_bytes());
+        }
+        version_block(key, 1, (value.len() / 2) as u16, &value, &[])
+    }
+
+    fn build_version_info(fixed: &[u8; FIXED_INFO_LEN]) -> Vec<u8> {
+        let version = env!("CARGO_PKG_VERSION");
+        let mut strings = Vec::new();
+        for (key, val) in [
+            ("CompanyName", "Romaslator"),
+            ("FileDescription", "Romaslator"),
+            ("FileVersion", version),
+            ("InternalName", "romaslator-core.exe"),
+            ("LegalCopyright", "Romaslator, GPL-3.0-only"),
+            ("OriginalFilename", "romaslator-core.exe"),
+            ("ProductName", "Romaslator"),
+            ("ProductVersion", version),
+        ] {
+            strings.extend_from_slice(&string_entry(key, val));
+        }
+        let table = version_block("040904b0", 1, 0, &[], &strings);
+        let sfi = version_block("StringFileInfo", 1, 0, &[], &table);
+        let translation = version_block("Translation", 0, 4, &[0x09, 0x04, 0xb0, 0x04], &[]);
+        let vfi = version_block("VarFileInfo", 1, 0, &[], &translation);
+        let mut children = sfi;
+        children.extend_from_slice(&vfi);
+        version_block("VS_VERSION_INFO", 0, FIXED_INFO_LEN as u16, fixed, &children)
+    }
+
+    fn source_fixed_info(source: &Path) -> Result<[u8; FIXED_INFO_LEN], String> {
+        let wpath: Vec<u16> = source.as_os_str().encode_wide().chain(std::iter::once(0)).collect();
+        unsafe {
+            let module = LoadLibraryExW(wpath.as_ptr(), std::ptr::null_mut(), LOAD_LIBRARY_AS_DATAFILE);
+            if module.is_null() {
+                return Err(format!("No se pudo leer la versión de {}", source.display()));
+            }
+            let res = FindResourceW(module, VERSION_RESOURCE_ID, RT_VERSION);
+            let mut fixed = [0u8; FIXED_INFO_LEN];
+            if !res.is_null() {
+                let data = LoadResource(module, res);
+                let ptr = LockResource(data);
+                let size = SizeofResource(module, res) as usize;
+                if !ptr.is_null() && size >= FIXED_INFO_OFFSET + FIXED_INFO_LEN {
+                    let bytes = std::slice::from_raw_parts(ptr as *const u8, size);
+                    fixed.copy_from_slice(&bytes[FIXED_INFO_OFFSET..FIXED_INFO_OFFSET + FIXED_INFO_LEN]);
+                }
+            }
+            FreeLibrary(module);
+            Ok(fixed)
+        }
+    }
+
+    fn patch_version(target: &Path, blob: &[u8]) -> Result<(), String> {
+        let wpath: Vec<u16> = target.as_os_str().encode_wide().chain(std::iter::once(0)).collect();
+        unsafe {
+            let handle = BeginUpdateResourceW(wpath.as_ptr(), 0);
+            if handle.is_null() {
+                return Err("BeginUpdateResourceW falló".into());
+            }
+            let ok = UpdateResourceW(
+                handle,
+                RT_VERSION,
+                VERSION_RESOURCE_ID,
+                LANG_EN_US,
+                blob.as_ptr() as *const c_void,
+                blob.len() as u32,
+            );
+            let committed = EndUpdateResourceW(handle, 0);
+            if ok == 0 || committed == 0 {
+                return Err("No se pudo reescribir VS_VERSION_INFO".into());
+            }
+        }
+        Ok(())
+    }
+
+    fn sync_runtime_assets(source_dir: &Path, target_dir: &Path) -> Result<(), String> {
+        let src_conf = source_dir.join("qt.conf");
+        if src_conf.is_file() {
+            std::fs::copy(&src_conf, target_dir.join("qt.conf")).map_err(|e| e.to_string())?;
+        }
+        let src_plugins = source_dir.join("plugins");
+        let dst_plugins = target_dir.join("plugins");
+        fn copy_tree(src: &Path, dst: &Path, depth: usize) -> Result<(), String> {
+            if depth > 4 {
+                return Err("Árbol de plugins demasiado profundo".into());
+            }
+            std::fs::create_dir_all(dst).map_err(|e| e.to_string())?;
+            for entry in std::fs::read_dir(src).map_err(|e| e.to_string())? {
+                let entry = entry.map_err(|e| e.to_string())?;
+                let from = entry.path();
+                let to = dst.join(entry.file_name());
+                if entry.file_type().map_err(|e| e.to_string())?.is_dir() {
+                    copy_tree(&from, &to, depth + 1)?;
+                } else {
+                    std::fs::copy(&from, &to).map_err(|e| e.to_string())?;
+                }
+            }
+            Ok(())
+        }
+        if src_plugins.is_dir() {
+            if dst_plugins.is_dir() {
+                let _ = std::fs::remove_dir_all(&dst_plugins);
+            }
+            copy_tree(&src_plugins, &dst_plugins, 0)?;
+        }
+        Ok(())
+    }
+
+    let target_dir = core_data_root().join("bin");
+    std::fs::create_dir_all(&target_dir).map_err(|e| e.to_string())?;
+    let target = target_dir.join("romaslator-core.exe");
+    let stamp_path = target_dir.join("romaslator-core.stamp");
+    let src_meta = std::fs::metadata(source).map_err(|e| e.to_string())?;
+    let mtime = src_meta
+        .modified()
+        .ok()
+        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    let stamp = format!("{}:{}", src_meta.len(), mtime);
+    if target.is_file() && std::fs::read_to_string(&stamp_path).ok().as_deref() == Some(stamp.as_str()) {
+        return Ok(target);
+    }
+
+    let temp = target_dir.join("romaslator-core.exe.new");
+    let _ = std::fs::remove_file(&temp);
+    std::fs::copy(source, &temp).map_err(|e| format!("No se pudo copiar el núcleo: {e}"))?;
+    if let Some(source_dir) = source.parent() {
+        let _ = sync_runtime_assets(source_dir, &target_dir);
+    }
+    let fixed = source_fixed_info(source)?;
+    let blob = build_version_info(&fixed);
+    if let Err(e) = patch_version(&temp, &blob) {
+        let _ = std::fs::remove_file(&temp);
+        return Err(e);
+    }
+    // A previous core may still hold the target open; in that case keep the
+    // existing executable and defer the refresh to the next launch.
+    if target.is_file() && std::fs::remove_file(&target).is_err() {
+        let _ = std::fs::remove_file(&temp);
+        return Ok(target);
+    }
+    if let Err(e) = std::fs::rename(&temp, &target) {
+        let _ = std::fs::remove_file(&temp);
+        return Err(format!("No se pudo instalar el núcleo propio: {e}"));
+    }
+    let _ = std::fs::write(&stamp_path, stamp);
+    Ok(target)
+}
+
+#[cfg(not(windows))]
+pub fn prepare_core_executable(source: &Path) -> Result<PathBuf, String> {
+    Ok(source.to_path_buf())
+}
+
 fn read_ini_lines(path: &Path) -> Option<Vec<String>> {
     std::fs::read_to_string(path).ok().map(|text| {
         text.lines()
@@ -883,7 +1109,10 @@ fn find_game_hwnd(pid: u32) -> Option<win::Hwnd> {
         let mut r = win::Rect::default();
         unsafe {
             win::GetWindowThreadProcessId(cached, &mut owner);
-            if owner == pid && win::GetWindowRect(cached, &mut r) != 0 {
+            if owner == pid
+                && win::IsWindowVisible(cached) != 0
+                && win::GetWindowRect(cached, &mut r) != 0
+            {
                 return Some(cached);
             }
         }
@@ -926,6 +1155,19 @@ pub fn reset_embedded_core() {
 
 #[cfg(not(windows))]
 pub fn reset_embedded_core() {}
+
+/// True while the core still owns a visible game window. Closing the game
+/// window destroys its HWND without necessarily ending the core process, which
+/// would otherwise leave an invisible emulator running after the session ends.
+#[cfg(windows)]
+pub fn core_window_alive(pid: u32) -> bool {
+    find_game_hwnd(pid).is_some()
+}
+
+#[cfg(not(windows))]
+pub fn core_window_alive(_pid: u32) -> bool {
+    true
+}
 
 /// Caption currently displayed by the core's visible window (contains live FPS).
 #[cfg(windows)]
@@ -1090,7 +1332,10 @@ impl BootWatcher {
                 let interval = if std::time::Instant::now() < boot_end {
                     std::time::Duration::from_millis(20)
                 } else {
-                    std::time::Duration::from_millis(80)
+                    // SDL refreshes its own caption with live FPS; re-apply the
+                    // Romaslator title fast enough that no third-party caption
+                    // stays visible between frames.
+                    std::time::Duration::from_millis(25)
                 };
                 match rx.recv_timeout(interval) {
                     Ok(()) | Err(mpsc::RecvTimeoutError::Disconnected) => break,
@@ -1257,6 +1502,7 @@ pub fn launch_core(
     settings: &CoreSettings,
     ini: &Path,
     cli: &CliArgs,
+    runtime_dir: Option<&Path>,
 ) -> Result<Child, String> {
     let mut cmd = Command::new(core);
     // Redirect the core's roaming directory into Romaslator's profile: keys,
@@ -1264,6 +1510,18 @@ pub fn launch_core(
     let core_root = core_data_root();
     let _ = std::fs::create_dir_all(&core_root);
     cmd.env("EDEN_APPDATA_ROAMING", &core_root);
+    // The branded copy lives in Romaslator's profile; its runtime DLLs stay in
+    // the upstream install directory and resolve through PATH.
+    #[cfg(windows)]
+    if let Some(dir) = runtime_dir.or_else(|| core.parent()) {
+        let paths = std::env::var_os("PATH").unwrap_or_default();
+        let mut combined = std::ffi::OsString::from(dir);
+        combined.push(";");
+        combined.push(paths);
+        cmd.env("PATH", combined);
+    }
+    #[cfg(not(windows))]
+    let _ = runtime_dir;
     cmd.arg("-c").arg(ini).arg("-g").arg(&settings.game_path);
     if cli.user_index > 0 {
         cmd.arg("-u").arg(cli.user_index.to_string());

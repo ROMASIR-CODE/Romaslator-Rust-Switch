@@ -1,6 +1,6 @@
 # Romaslator
 
-**Registro técnico del proyecto — versión 1.0.4**
+**Registro técnico del proyecto — versión 1.0.5**
 
 Romaslator es un frontend nativo para la emulación de **Nintendo Switch / Nintendo Switch 2** en Windows x64, implementado en Rust 2021 sobre `eframe 0.38.1` y `egui 0.38.1` (backend `glow`). El programa gestiona de forma integral la sesión de emulación: catálogo y biblioteca de títulos, resolución automática del `title_id`, búsqueda propia de arte por identificador, catálogo completo de opciones del núcleo, Mod Store, bóveda Amiibo, claves del sistema, actualizaciones desde GitHub y control del ciclo de vida del proceso emulador desde una única ventana, sin interfaces intermedias ni marcas de terceros.
 
@@ -13,23 +13,23 @@ Romaslator se apoya en un binario de núcleo externo y configurable (`EDEN_APPDA
 Frente al frontend de referencia con el que se realizó el análisis técnico, Romaslator aporta:
 
 - **Aislamiento de estado.** `EDEN_APPDATA_ROAMING` confina los logs, cachés, NAND y claves del núcleo en `%LOCALAPPDATA%\romaslator\core\lichii`; la migración de datos heredados se ejecuta una única vez y queda sellada mediante `legacy_data_migrated`. No se consultan perfiles, proxy ni rutas de instalaciones externas, ni se interviene sobre otros procesos `lichii.exe`.
-- **Identidad propia.** Menús, título de ventana, arranque y barra de juego sin marcas ajenas; el título de la ventana del hijo se reescribe a `Romaslator — <título>` conservando el indicador de FPS en vivo.
+- **Identidad propia.** Menús, título de ventana, arranque, barra de juego y proceso del núcleo sin marcas ajenas: `prepare_core_executable` copia el binario a `config_dir()/core/bin/romaslator-core.exe` y reescribe `VS_VERSION_INFO` (`FileDescription`, `ProductName`, `CompanyName`, `InternalName`, `OriginalFilename`) a Romaslator, de modo que el Administrador de tareas y la línea de comandos muestran `romaslator-core.exe` / `Romaslator`. El título de la ventana del hijo se reescribe a `Romaslator - <título>` conservando el indicador de FPS en vivo.
 - **Ventana única y presentación integrada.** Ventana raíz borderless ajustada al área de trabajo, proceso del núcleo incrustado como hijo y una barra superior compacta de una fila con telemetría real, control de audio y retorno a la biblioteca.
 - **Resolución automática de identificadores.** `watch_logged_title_id` obtiene el `title_id` del arranque actual desde el log aislado, con control de truncado del archivo; los títulos importados se promocionan al identificador real y arrancan sin `Error 14` ni `0007-000E`.
 - **Servicios propios.** Buscador de arte por ID (nlib, Steam y SteamGridDB con clave personal), gestión de `prod.keys` y `title.keys`, actualizador de releases de GitHub y 54 símbolos vectoriales sin dependencia de glifos Unicode.
 
-**Estado de madurez.** La versión `1.0.4` es apta para uso sostenido sobre Windows x64: compila sin advertencias, supera 56 pruebas unitarias y cuenta con paquete portable publicado y validación manual sobre cuatro títulos reales (Star Fox a 71 FPS, Pokopia y Pokémon BD/SP). Permanece como trabajo abierto la multiplataforma, una suite de pruebas de integración automatizadas sobre partidas reales, la sincronización documental completa y la reducción de la dependencia respecto a un núcleo y a APIs públicas de metadatos. La documentación de ingeniería de este repositorio se encuentra alineada con `v1.0.4`.
+**Estado de madurez.** La versión `1.0.5` es apta para uso sostenido sobre Windows x64: compila sin advertencias, supera 56 pruebas unitarias y cuenta con paquete portable publicado y validación manual sobre cuatro títulos reales (Star Fox a 71 FPS, Pokopia y Pokémon BD/SP). Permanece como trabajo abierto la multiplataforma, una suite de pruebas de integración automatizadas sobre partidas reales, la sincronización documental completa y la reducción de la dependencia respecto a un núcleo y a APIs públicas de metadatos. La documentación de ingeniería de este repositorio se encuentra alineada con `v1.0.5`.
 
-## 2. Estado del build (`v1.0.4`)
+## 2. Estado del build (`v1.0.5`)
 
 | Elemento | Especificación verificada |
 |---|---|
-| Lenguaje / edición | Rust 2021 (`rustc 1.99.1`, `cargo 1.99.1`); `Cargo.toml` en `1.0.4`; licencia `GPL-3.0-only` |
-| Volumen de código | 36 módulos Rust, 16 703 líneas |
+| Lenguaje / edición | Rust 2021 (`rustc 1.99.1`, `cargo 1.99.1`); `Cargo.toml` en `1.0.5`; licencia `GPL-3.0-only` |
+| Volumen de código | 36 módulos Rust, 16 995 líneas |
 | Interfaz | `eframe 0.38.1` + `egui 0.38.1`, backend `glow` (OpenGL); 54 iconos vectoriales propios, sin glifos Unicode |
 | Verificación | `cargo test --offline` → **56 pruebas unitarias**, 0 fallos; `cargo check --all-targets` y `cargo build --release --offline` limpios, 0 advertencias |
-| Distribución | `Romaslator-v1.0.4-win64-portable.zip` adjunto al [release v1.0.4](https://github.com/ROMASIR-CODE/Romaslator-Rust-Switch/releases/tag/v1.0.4); `romaslator.exe` sin consola |
-| Núcleo | Binario externo configurable (`ROMASLATOR_CORE`, *Sistema y controles* o `-c`), invocado con `-c <ini> -g <juego>` y `CREATE_NO_WINDOW`; estado aislado en `config_dir()/core/lichii` |
+| Distribución | `Romaslator-v1.0.5-win64-portable.zip` adjunto al [release v1.0.5](https://github.com/ROMASIR-CODE/Romaslator-Rust-Switch/releases/tag/v1.0.5); `romaslator.exe` sin consola |
+| Núcleo | Binario externo configurable (`ROMASLATOR_CORE`, *Sistema y controles* o `-c`), replicado y reetiquetado como `config_dir()/core/bin/romaslator-core.exe`, invocado con `-c <ini> -g <juego>` y `CREATE_NO_WINDOW`; estado aislado en `config_dir()/core/lichii` |
 | Audio | Salida real del núcleo (Cubeb/WASAPI), control de motor, dispositivo, volumen, silencio y segundo plano desde la barra del juego (`src/audio.rs`, `src/config.rs`) |
 | Actualizaciones | Consulta de `/repos/ROMASIR-CODE/Romaslator-Rust-Switch/releases/latest`, comparación semver y sustitución del ejecutable desde *Herramientas → Buscar actualizaciones…* (`src/updater.rs`) |
 
@@ -76,9 +76,9 @@ El flujo completo, descrito paso a paso en [`docs/ARQUITECTURA.md`](docs/ARQUITE
 2. `RomaslatorApp::new` resuelve `config_dir()`, carga `AppConfig`, `Library`, `ModStore` e `ImportState`, ejecuta la migración única si procede y sincroniza el catálogo de opciones con el INI efectivo.
 3. La biblioteca escanea las raíces configuradas (NSP, XCI, NRO, NCA y NUP), calcula metadatos y `title_id` y carga carátulas y banners desde el arte local.
 4. Al seleccionar un juego, `BannerEngine` fija su banner en el hueco de fondo y `artwork::ArtworkRequest::AutoById` puede iniciar la búsqueda automática de arte por identificador.
-5. Al iniciar la partida, `CoreSettings` agrega configuración global, overrides del título, rutas de mods y claves; `core_bridge::write_core_config` genera `cache/romaslator-core.ini` y `launch_core` arranca el núcleo aislado con `CREATE_NO_WINDOW`.
+5. Al iniciar la partida, `CoreSettings` agrega configuración global, overrides del título, rutas de mods y claves; `prepare_core_executable` instala el núcleo propio con recursos de versión Romaslator, `core_bridge::write_core_config` genera `cache/romaslator-core.ini` y `launch_core` arranca el núcleo aislado con `CREATE_NO_WINDOW` resolviendo sus DLLs por `PATH`.
 6. `embed_core_window` y `BootWatcher`/`F11Watcher` integran la ventana del hijo en el área de trabajo y gestionan atajos; `watch_logged_title_id` promueve el `title_id` real leído del log y `retitle_core_window` elimina marcas ajenas conservando los FPS.
-7. Durante la sesión, `EmulationSession::tick` alimenta el motor adaptativo de frame-skip, `src/audio.rs` ajusta el volumen en vivo y la barra integrada ofrece telemetría, frame-skip, audio y retorno a la biblioteca.
+7. Durante la sesión, `EmulationSession::poll_core` vigila la existencia del proceso y de su ventana visible: si la ventana del juego desaparece, termina el árbol de procesos propio del núcleo y devuelve la interfaz a la biblioteca; `EmulationSession::tick` alimenta el motor adaptativo de frame-skip, `src/audio.rs` ajusta el volumen en vivo y la barra integrada ofrece telemetría, frame-skip, audio y retorno a la biblioteca.
 
 ## 6. Independencia de instalaciones externas
 
@@ -141,13 +141,13 @@ Barra de menús (`Archivo`, `Emulación`, `Ver`, `Herramientas`, `Ayuda`), barra
 
 ### 9.6. Mod Store y ciclo de sesión
 
-`src/mod_store.rs` instala ZIP en directorio `.tmp_*` con verificación SHA256, límites de 512 MiB comprimidos / 2 GiB descomprimidos / 4096 entradas y saneamiento contra *path traversal*; admite activación global o por `title_id` y respeta la jerarquía `load/<TITLE_ID>`. `src/emulation.rs` construye `CoreSettings` y `src/core_bridge.rs` gobierna el INI fusionado, el arranque aislado, la geometría Win32, los atajos y el retorno a la biblioteca.
+`src/mod_store.rs` instala ZIP en directorio `.tmp_*` con verificación SHA256, límites de 512 MiB comprimidos / 2 GiB descomprimidos / 4096 entradas y saneamiento contra *path traversal*; admite activación global o por `title_id` y respeta la jerarquía `load/<TITLE_ID>`. `src/emulation.rs` construye `CoreSettings` y vigila la ventana/proceso del núcleo en `poll_core`; `src/core_bridge.rs` gobierna la identidad del ejecutable del núcleo, el INI fusionado, el arranque aislado, la geometría Win32, los atajos y el retorno a la biblioteca.
 
 ## 10. Estructura del repositorio
 
 ```text
 romaslator/
-├── Cargo.toml                    Manifiesto 1.0.4, edición 2021, GPL-3.0-only
+├── Cargo.toml                    Manifiesto 1.0.5, edición 2021, GPL-3.0-only
 ├── Cargo.lock                    Grafo de dependencias fijado
 ├── README.md                     Registro técnico principal
 ├── TODO.md                       Trabajo pendiente y hoja de ruta

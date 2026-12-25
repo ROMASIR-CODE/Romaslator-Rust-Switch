@@ -1,6 +1,6 @@
 # Inventario de archivos y secciones
 
-**Versión documentada:** 1.0.4 · **Código fuente:** 36 archivos `.rs`, 16 703 líneas, 56 pruebas unitarias
+**Versión documentada:** 1.0.5 · **Código fuente:** 36 archivos `.rs`, 16 995 líneas, 56 pruebas unitarias
 
 Este inventario enumera la totalidad de archivos del repositorio, su función, sus secciones principales y su dimensión en líneas en el caso de los módulos Rust. La correspondencia entre tipos y funciones públicas se detalla en [`FUNCIONES.md`](FUNCIONES.md).
 
@@ -10,7 +10,7 @@ Este inventario enumera la totalidad de archivos del repositorio, su función, s
 
 | Archivo | Contenido |
 |---|---|
-| `Cargo.toml` | `[package]` (`romaslator` **1.0.4**, edition 2021, `GPL-3.0-only`, `build = "build.rs"`) y `[dependencies]`: `eframe 0.38.1` (sin *default-features*, con `glow`, `default_fonts`, `clipboard`), `egui 0.38.1`, `image 0.25.8`, `gif 0.13.1`, `serde 1.0.219`, `serde_json 1.0.140`, `rfd 0.15.4`, `walkdir 2.5.0`, `dirs 6.0.0`, `zip 2.4.2`, `sha2 0.10.9`, `hex 0.4.3`, `tracing 0.1.41`, `tracing-subscriber 0.3.19`, `chrono 0.4.41`; `[build-dependencies]`: `winresource 0.1` |
+| `Cargo.toml` | `[package]` (`romaslator` **1.0.5**, edition 2021, `GPL-3.0-only`, `build = "build.rs"`) y `[dependencies]`: `eframe 0.38.1` (sin *default-features*, con `glow`, `default_fonts`, `clipboard`), `egui 0.38.1`, `image 0.25.8`, `gif 0.13.1`, `serde 1.0.219`, `serde_json 1.0.140`, `rfd 0.15.4`, `walkdir 2.5.0`, `dirs 6.0.0`, `zip 2.4.2`, `sha2 0.10.9`, `hex 0.4.3`, `tracing 0.1.41`, `tracing-subscriber 0.3.19`, `chrono 0.4.41`; `[build-dependencies]`: `winresource 0.1` |
 | `Cargo.lock` | Grafo completo de dependencias con versiones resueltas |
 | `README.md` | Registro técnico principal: justificación y madurez, estado del build, galería, recorrido, arquitectura funcional, estructura y documentación |
 | `TODO.md` | Trabajo abierto ordenado por dependencia técnica |
@@ -52,8 +52,8 @@ Este inventario enumera la totalidad de archivos del repositorio, su función, s
 | `src/main.rs` | 138 | `ICON_PNG` embebido, `attach_console()` solo para `-v`/`-h`, `main()` (CLI, `tracing`, `IconData`, `NativeOptions`, `run_native`, arranque directo de juego, `windows_subsystem = "windows"`) |
 | `src/lib.rs` | 23 | Declaración de los 19 módulos públicos: `amiibo`, `artwork`, `audio`, `banner`, `benchmark`, `config`, `core_bridge`, `emulation`, `frameskip`, `html_wallpaper`, `icons`, `import`, `keys`, `library`, `mod_store`, `options`, `theme`, `updater`, `wallpaper`, más `ui` |
 | `src/config.rs` | 740 | `PathConfig`, `CONFIG_OVERRIDE`/`set_config_override`, detección de puntos de reparse, `config_dir`, `data_dir`, `Upscaler`, `ConsoleMode`, `GraphicsConfig`, `SystemConfig` (7 claves propias de audio y `migrate_audio`), `BannerConfig`, `ArtworkConfig`, `UiCustomization`, `ModStoreConfig`, `AppConfig`, `sync_core_options`, `load`/`save`/`ensure_directories`, `sanitize_paths` |
-| `src/core_bridge.rs` | 1485 | `LAST_CORE_FPS`, `Hotkey`, `core_data_root`, `core_keys_dir`, `find_core`, `base_config_lines`, `sanitize_legacy_paths`, `set_ini_value`, `apply_audio_settings`, `apply_frameskip_settings`, `apply_brand_settings`, `write_core_config`, `parse_caption_fps`, `retitle_core_window`, FFI Win32, `work_area_px`, `embed_core_window`, `BootWatcher`, `F11Watcher`, `launch_core` (`EDEN_APPDATA_ROAMING`, `CREATE_NO_WINDOW`), `watch_logged_title_id`, `parse_logged_title` |
-| `src/emulation.rs` | 737 | `SessionState`, `FirmwareStatus`/`inspect_firmware`, `CoreSettings` (`from_config`, `write_descriptor`), `LogLine`, `CompatibilityStatus`, `CompatibilityReport`, `host_gpu_name`, `EmulationSession` (`start`, `poll_core`, `tick`, `pause`, `resume`, `stop`, `save_state`, `load_state`, `compatibility_report`), `SaveSlot`, `legacy_save_dir`, `SettingsBridge`, `CliArgs` |
+| `src/core_bridge.rs` | 1743 | `LAST_CORE_FPS`, `Hotkey`, `core_data_root`, `core_keys_dir`, `find_core`, `base_config_lines`, `sanitize_legacy_paths`, `set_ini_value`, `apply_audio_settings`, `apply_frameskip_settings`, `apply_brand_settings`, `write_core_config`, `parse_caption_fps`, `retitle_core_window`, FFI Win32, `work_area_px`, `embed_core_window`, `BootWatcher`, `F11Watcher`, `launch_core` (`EDEN_APPDATA_ROAMING`, `CREATE_NO_WINDOW`), `watch_logged_title_id`, `parse_logged_title` |
+| `src/emulation.rs` | 771 | `SessionState`, `FirmwareStatus`/`inspect_firmware`, `CoreSettings` (`from_config`, `write_descriptor`), `LogLine`, `CompatibilityStatus`, `CompatibilityReport`, `host_gpu_name`, `EmulationSession` (`start`, `poll_core`, `tick`, `pause`, `resume`, `stop`, `save_state`, `load_state`, `compatibility_report`), `SaveSlot`, `legacy_save_dir`, `SettingsBridge`, `CliArgs` |
 | `src/options.rs` | 623 | 39 constantes de enumeraciones canónicas, `OptionKind`, `OptionSpec`, `OptionGroup`, `catalog()` (14 secciones, 289 especificaciones), `player_options(0..9)` (9 por jugador), `opt_key`, `read_effective`, `apply_options`, `display_value`, `normalise_enum` |
 | `src/keys.rs` | 194 | `KEY_FILES` (`prod.keys`, `title.keys`), `owned_keys_dir`, `key_status`, `ensure_key_dirs`, `discover_key_dirs`, `import_keys_from`, `sync_keys_to_core`, `encrypted_container_needs_keys`, `launch_diagnostic` |
 | `src/updater.rs` | 220 | `RELEASES_LATEST`, `MAX_API_BYTES`, `MAX_ASSET_BYTES`, `UpdateInfo`, `UpdateCheck`, `UpdateEvent`, `version_is_newer`, `check_latest`, `apply_update` (helper temporal con `CREATE_NO_WINDOW`) |
