@@ -1,0 +1,28 @@
+# Rust / Cargo
+/target/
+**/*.rs.bk
+*.pdb
+
+# IDE
+/.vscode/
+/.idea/
+*.swp
+
+# Datos de usuario y artefactos de sesión
+/romaslator.json
+romaslator.json.tmp
+romaslator.json.bak
+/user/
+/cache/
+/saves/
+/mods/
+/sdcard/
+/firmware/
+/keys/
+/screenshots/
+import_state.json
+
+# SO
+.DS_Store
+Thumbs.db
+desktop.ini

@@ -1,0 +1,84 @@
+{
+  "schema": 1,
+  "updated": "2026-12-24",
+  "entries": [
+    {
+      "id": "forest-fsr-boost",
+      "name": "Bosque FSR Boost",
+      "version": "1.4.0",
+      "author": "ofx",
+      "category": "Performance",
+      "description": "Perfil de escalado y caché de pipeline pensado para escenarios densos en Switch 2.",
+      "title_ids": ["*"],
+      "file_name": "forest-fsr-boost.zip",
+      "sha256": null,
+      "source_url": "",
+      "notes": "Compatible con menjado de hilos GPU dividido; no requiere Atmosphere."
+    },
+    {
+      "id": "global-adaptive-fs",
+      "name": "Adaptive FrameSkip Global+",
+      "version": "2.0.0",
+      "author": "ollie",
+      "category": "Performance",
+      "description": "Perfil de histeresis agresiva y compensación de delta-time para el frame-skip universal.",
+      "title_ids": ["*"],
+      "file_name": "adaptive-fs-global.zip",
+      "sha256": null,
+      "source_url": "",
+      "notes": "Se aplica desde Gráficos avanzados; no modifica archivos del juego."
+    },
+    {
+      "id": "mx-deluxe-60",
+      "name": "Mario Kart World — 60 FPS",
+      "version": "1.2.1",
+      "author": "Romaslator Community",
+      "category": "Gameplay",
+      "description": "Parche de ritmo de frame y reducción de stutter para circuitos pesados.",
+      "title_ids": ["0100E88025B1A000"],
+      "file_name": "mkworld-60.zip",
+      "sha256": null,
+      "source_url": "",
+      "notes": "Instalar en la carpeta de mods del título; combinar con Frame-skip Auto agresivo."
+    },
+    {
+      "id": "pokopia-hdr-tone",
+      "name": "Pokopia — Ajuste HDR/SDR",
+      "version": "0.9.3",
+      "author": "Romaslator Community",
+      "category": "Graphics",
+      "description": "Corrección de curva de luminancia y banding en pantallas HDR10.",
+      "title_ids": ["0400A3A01EE4C000"],
+      "file_name": "pokopia-hdr.zip",
+      "sha256": null,
+      "source_url": "",
+      "notes": "Requiere Vulkan y HDR activado en Gráficos."
+    },
+    {
+      "id": "starfox-widescreen",
+      "name": "Star Fox — Ultraancho",
+      "version": "1.0.0",
+      "author": "Romaslator Community",
+      "category": "Graphics",
+      "description": "Eliminación de barras negras y ajuste de cámara para 21:9.",
+      "title_ids": ["0400E88025B1A000"],
+      "file_name": "starfox-wide.zip",
+      "sha256": null,
+      "source_url": "",
+      "notes": "Puede afectar al rendimiento en resoluciones por encima de 2x."
+    },
+    {
+      "id": "arcropolis-framework",
+      "name": "ARCropolis + Skyline (Smash Ultimate)",
+      "version": "1.0.0",
+      "author": "Romaslator Community",
+      "category": "Framework",
+      "description": "Estructura de carpetas para mods basados en ARCropolis dentro de sdmc.",
+      "title_ids": ["01006A800016E000"],
+      "file_name": "arcropolis-layout.zip",
+      "sha256": null,
+      "source_url": "",
+      "notes": "Extraer en sdmc/atmosphere y sdmc/ultimate/mods, no en load/<TITLE_ID>."
+    }
+  ]
+}

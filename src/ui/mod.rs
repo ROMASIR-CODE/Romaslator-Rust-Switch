@@ -1,0 +1,280 @@
+//! Native egui interface for Romaslator. Each view lives in its own module and
+//! operates on the shared `RomaslatorApp` state.
+
+pub mod advanced_graphics;
+pub mod appearance_view;
+pub mod import_view;
+pub mod library_view;
+pub mod logs_view;
+pub mod menu_bar;
+pub mod mod_store_view;
+pub mod system_view;
+
+use crate::config::AppConfig;
+use crate::emulation::{CompatibilityStatus, EmulationSession, LogLine};
+use crate::import::{DetectedProfile, ImportMode, ImportState};
+use crate::library::Library;
+use crate::mod_store::ModStore;
+use crate::theme::{Palette, Rgb};
+use crate::wallpaper::WallpaperEngine;
+use eframe::egui;
+use std::time::Duration;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AppTab {
+    Library,
+    AdvancedGraphics,
+    Appearance,
+    ModStore,
+    System,
+    Import,
+    Logs,
+}
+
+impl AppTab {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Library => "Biblioteca",
+            Self::AdvancedGraphics => "Gráficos avanzados",
+            Self::Appearance => "Colores y fondos",
+            Self::ModStore => "Mod Store",
+            Self::System => "Sistema y controles",
+            Self::Import => "Importar perfil",
+            Self::Logs => "Registros y sesión",
+        }
+    }
+}
+
+pub struct RomaslatorApp {
+    pub cfg: AppConfig,
+    pub library: Library,
+    pub mod_store: ModStore,
+    pub wallpaper_engine: WallpaperEngine,
+    pub session: Option<EmulationSession>,
+    pub tab: AppTab,
+    pub search: String,
+    pub selected_game: Option<usize>,
+    pub status_message: String,
+    pub show_import_wizard: bool,
+    pub detected_profiles: Vec<DetectedProfile>,
+    pub selected_profile: Option<usize>,
+    pub import_mode: ImportMode,
+    pub import_state: ImportState,
+    pub mod_filter: String,
+    pub mod_category_all: bool,
+    pub log_filter: String,
+    pub show_report_editor: bool,
+    pub report_status: CompatibilityStatus,
+    pub report_notes: String,
+    pub last_config_save: Option<std::time::Instant>,
+    pub needs_save: bool,
+    pub frame_watch: std::time::Instant,
+}
+
+impl RomaslatorApp {
+    pub fn new(cc: &eframe::CreationContext<'_>, config_path: Option<std::path::PathBuf>) -> Self {
+        if let Some(path) = config_path {
+            crate::config::set_config_override(path);
+        }
+        let cfg = AppConfig::load();
+        cfg.ensure_directories();
+        cfg.theme.palette.apply(&cc.egui_ctx);
+
+        let mut library = Library::load();
+        let scanned = library.scan_roots(&cfg.library_roots);
+        let _ = library.save();
+        let mod_store = ModStore::new(cfg.paths.mods_dir.clone());
+        let import_state = ImportState::load();
+        let detected_profiles = crate::import::detect_profiles(None);
+        let show_import_wizard = import_state.interrupted.is_some()
+            || (detected_profiles.is_empty() == false && cfg.mod_store.installed.is_empty()
+                && !crate::config::config_dir().join("import_dismissed").exists());
+
+        let mut app = Self {
+            cfg,
+            library,
+            mod_store,
+            wallpaper_engine: WallpaperEngine::new(),
+            session: None,
+            tab: AppTab::Library,
+            search: String::new(),
+            selected_game: None,
+            status_message: format!("Romaslator listo · {scanned} juegos indexados"),
+            show_import_wizard,
+            detected_profiles,
+            selected_profile: None,
+            import_mode: ImportMode::KeepOldData,
+            import_state,
+            mod_filter: String::new(),
+            mod_category_all: true,
+            log_filter: String::new(),
+            show_report_editor: false,
+            report_status: CompatibilityStatus::Playable,
+            report_notes: String::new(),
+            last_config_save: None,
+            needs_save: false,
+            frame_watch: std::time::Instant::now(),
+        };
+        app.push_log(LogLine::info("Romaslator inicializado"));
+        app
+    }
+
+    pub fn push_log(&mut self, line: LogLine) {
+        if let Some(session) = self.session.as_mut() {
+            session.log(line);
+        } else {
+            // Bootstrap log stored in the status line until a session exists.
+            self.status_message = line.format();
+        }
+    }
+
+    pub fn mark_dirty(&mut self) {
+        self.needs_save = true;
+    }
+
+    pub fn save_now(&mut self) {
+        if let Err(e) = self.cfg.save() {
+            self.status_message = format!("Error al guardar configuración: {e}");
+        } else {
+            self.last_config_save = Some(std::time::Instant::now());
+            self.needs_save = false;
+        }
+        let _ = self.library.save();
+        let _ = self.mod_store.save();
+    }
+
+    pub fn active_palette(&self) -> &Palette {
+        &self.cfg.theme.palette
+    }
+
+    pub fn apply_theme(&self, ctx: &egui::Context) {
+        self.cfg.theme.palette.apply(ctx);
+    }
+
+    pub fn tint_color(&self, c: egui::Color32, alpha: u8) -> egui::Color32 {
+        let p = self.active_palette();
+        let _ = c;
+        p.menu_accent.alpha(alpha)
+    }
+
+    pub fn rgb_from_color(c: egui::Color32) -> Rgb {
+        Rgb(c.r(), c.g(), c.b())
+    }
+
+    pub fn filtered_games(&self) -> Vec<usize> {
+        let q = self.search.trim().to_lowercase();
+        self.library
+            .games
+            .iter()
+            .enumerate()
+            .filter(|(_, g)| {
+                q.is_empty()
+                    || g.title.to_lowercase().contains(&q)
+                    || g.title_id.to_lowercase().contains(&q)
+            })
+            .map(|(i, _)| i)
+            .collect()
+    }
+
+    pub fn launch_selected(&mut self) {
+        let Some(idx) = self.selected_game else {
+            self.status_message = "Selecciona un juego de la biblioteca antes de lanzar".into();
+            return;
+        };
+        let Some(game) = self.library.games.get(idx).cloned() else { return };
+        let mods = self.mod_store.effective_paths(&game.title_id);
+        let session = EmulationSession::start(game, &self.cfg, mods);
+        self.status_message = format!("Lanzado: {}", session.game.title);
+        self.session = Some(session);
+        self.tab = AppTab::Logs;
+    }
+
+    pub fn stop_session(&mut self) {
+        if let Some(s) = self.session.as_mut() {
+            s.stop();
+            self.status_message = "Sesión detenida".into();
+        }
+    }
+
+    pub fn header_card(&self, ui: &mut egui::Ui, title: &str, subtitle: &str) {
+        Self::header_card_static(ui, &self.active_palette().clone(), title, subtitle);
+    }
+
+    pub fn header_card_static(ui: &mut egui::Ui, p: &crate::theme::Palette, title: &str, subtitle: &str) {
+        egui::Frame::default()
+            .fill(p.panel_bg.alpha(215))
+            .stroke(egui::Stroke::new(1.0, p.border.alpha(180)))
+            .corner_radius(egui::CornerRadius::same(10))
+            .inner_margin(egui::Margin::symmetric(14, 10))
+            .show(ui, |ui| {
+                ui.label(egui::RichText::new(title).size(18.0).color(p.glow.color()).strong());
+                if !subtitle.is_empty() {
+                    ui.label(egui::RichText::new(subtitle).size(12.0).color(p.muted_text.color()));
+                }
+            });
+    }
+
+    pub fn section_title(&self, ui: &mut egui::Ui, title: &str) {
+        Self::section_title_static(ui, &self.active_palette().clone(), title);
+    }
+
+    pub fn section_title_static(ui: &mut egui::Ui, p: &crate::theme::Palette, title: &str) {
+        ui.label(egui::RichText::new(title).size(15.0).color(p.menu_accent.color()).strong());
+        ui.separator();
+    }
+}
+
+impl eframe::App for RomaslatorApp {
+    fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        let dt = self.frame_watch.elapsed().as_secs_f32().clamp(0.001, 0.25);
+        self.frame_watch = std::time::Instant::now();
+
+        // Tick the session's generic frame-skip engine with real frame timing.
+        let raw_dt_ms = dt * 1000.0;
+        if let Some(session) = self.session.as_mut() {
+            if session.state == crate::emulation::SessionState::Running {
+                session.tick(raw_dt_ms);
+                ctx.request_repaint_after(Duration::from_millis(16));
+            }
+        }
+        if self.cfg.theme.wallpaper.kind == crate::wallpaper::WallpaperKind::Gif
+            || (self.cfg.theme.wallpaper.kind == crate::wallpaper::WallpaperKind::Forest
+                && self.cfg.theme.wallpaper.adjust.animate_forest)
+        {
+            ctx.request_repaint_after(Duration::from_millis(66));
+        }
+        if self.needs_save && self.last_config_save.map(|t| t.elapsed() > Duration::from_secs(2)).unwrap_or(false) {
+            self.save_now();
+        }
+    }
+
+    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        let ctx = ui.ctx().clone();
+        let dt = 1.0 / 60.0;
+        self.apply_theme(&ctx);
+
+        // Keep the wallpaper painted behind every panel.
+        let screen = ui.max_rect();
+        let pointer = ctx.pointer_hover_pos().map(|p| (p - screen.center()) / screen.width().max(1.0));
+        self.wallpaper_engine.paint(&ctx, screen, &self.cfg.theme.wallpaper, dt, pointer);
+
+        self.draw_menu_bar(ui);
+
+        egui::CentralPanel::no_frame().show(ui, |ui| match self.tab {
+            AppTab::Library => self.draw_library(ui),
+            AppTab::AdvancedGraphics => self.draw_advanced_graphics(ui),
+            AppTab::Appearance => self.draw_appearance(ui),
+            AppTab::ModStore => self.draw_mod_store(ui),
+            AppTab::System => self.draw_system(ui),
+            AppTab::Import => self.draw_import(ui),
+            AppTab::Logs => self.draw_logs(ui),
+        });
+
+        if self.show_import_wizard {
+            self.draw_import_wizard(&ctx);
+        }
+        if self.show_report_editor {
+            self.draw_report_editor(&ctx);
+        }
+    }
+}

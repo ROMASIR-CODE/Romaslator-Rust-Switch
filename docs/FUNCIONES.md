@@ -1,0 +1,248 @@
+# Catálogo de funciones, tipos y constantes
+
+Inventario completo de cada `struct`, `enum`, `const`, `static`, `trait` y función del proyecto, agrupado por archivo. Las firmas son las del código fuente compilado (`cargo test` 16/16).
+
+---
+
+## `src/main.rs`
+
+| Símbolo | Firma / tipo | Contrato |
+|---|---|---|
+| `ICON_PNG` | `const &[u8]` | PNG 256×256 embebido desde `assets/romaslator_256.png` para `egui::IconData`. |
+| `main` | `fn main() -> eframe::Result<()>` | Parsea CLI, atiende `-h`/`-v`, inicializa `tracing_subscriber`, construye `NativeOptions` (título, 1280×800, mín 900×600, `-f`, icono), llama `eframe::run_native` y, si hay ruta de juego, lo añade a la biblioteca y lanza `launch_selected`. |
+
+## `src/lib.rs`
+
+Declaraciones públicas: `config`, `emulation`, `frameskip`, `html_wallpaper`, `import`, `library`, `mod_store`, `theme`, `ui`, `wallpaper`.
+
+---
+
+## `src/config.rs`
+
+| Símbolo | Firma / tipo | Contrato |
+|---|---|---|
+| `CONFIG_OVERRIDE` | `static Mutex<Option<PathBuf>>` | Ruta alternativa fijada por `--config`. |
+| `PathConfig` | `struct` | 8 `PathBuf`: `roms_dir`, `firmware_dir`, `keys_dir`, `saves_dir`, `mods_dir`, `cache_dir`, `screenshots_dir`, `sd_card_dir`. Por defecto ROMs en `~/Romaslator Games` y el resto bajo `config_dir()`. |
+| `set_config_override` | `pub fn(path: PathBuf)` | Guarda la ruta de `--config` antes de `AppConfig::load`. |
+| `config_dir` | `pub fn() -> PathBuf` | Directorio padre del `--config`, o `%APPDATA%\romaslator`. |
+| `data_dir` | `pub fn() -> PathBuf` | `%LOCALAPPDATA%\romaslator`. |
+| `Upscaler` | `enum { None, DLSS, FSR, Bilinear, Nearest }` | `label(self) -> &'static str` devuelve el nombre en interfaz. |
+| `ConsoleMode` | `enum { Switch1, Switch2 }` | `label(self)` → `"Nintendo Switch"` / `"Nintendo Switch 2"`. |
+| `GraphicsConfig` | `struct` | 22 campos: `resolution_scale`, `upscaler`, `frame_generation`, `vsync`, `fps_limit`, `async_shader_compilation`, `pipeline_cache`, `shader_cache`, `texture_filter`, `anisotropic_filtering`, `anti_aliasing`, `gpu_thread_split`, `nx2_boost`, `cpu_thread_count`, `fast_memcpy`, `disable_surface_cache`, `renderer_backend`, `hdr`, `dithering`, `docked_mode`, `show_performance_overlay`, `frameskip: FrameSkipConfig`. Default: FSR, 1.0×, 60 FPS, GPU split y NX2 boost activos, `FrameSkipConfig::default()`. |
+| `SystemConfig` | `struct` | 14 campos: `console_mode`, `region`, `language`, `timezone`, `audio_backend`, `audio_volume`, `sound_speed`, `use_keyboard_controller`, `motion_from_mouse`, `controller_vibration`, `auto_load_saves`, `save_every_minutes`, `check_updates_on_start`, `telemetry_reports`. Default: Switch 2, Europe, Español, Cubeb. |
+| `ThemeConfig` | `struct` | `preset`, `palette: Palette`, `wallpaper: WallpaperConfig`, `card_radius`, `show_header_glow`, `dim_inactive_cards`. |
+| `ModStoreConfig` | `struct` | `catalog_url`, `auto_check_updates`, `installed`, `enabled`. |
+| `AppConfig` | `struct` | Raíz: `paths`, `graphics`, `system`, `theme`, `mod_store`, `library_roots`, `favorite_titles`, `accent_override: Option<Rgb>`, `log_level`. |
+| `AppConfig::config_file` | `pub fn() -> PathBuf` | `--config` o `config_dir()/romaslator.json`. |
+| `AppConfig::load` | `pub fn() -> Self` | Si el JSON está corrupto, copia a `.json.bak` y devuelve `default()`. |
+| `AppConfig::save` | `pub fn(&self) -> Result<(), String>` | Escritura atómica a `.json.tmp` + `rename`. |
+| `AppConfig::ensure_directories` | `pub fn(&self)` | Crea las 8 rutas de `PathConfig` y `config_dir()`. |
+
+---
+
+## `src/theme.rs`
+
+| Símbolo | Firma / tipo | Contrato |
+|---|---|---|
+| `Rgb` | `struct Rgb(pub u8, pub u8, pub u8)` | `color(self) -> egui::Color32`; `alpha(self, a: u8) -> egui::Color32` premultiplicado. |
+| `Palette` | `struct` | 11 slots editables: `name`, `window_bg`, `panel_bg`, `card_bg`, `menu_accent`, `button_bg`, `selected_bg`, `text`, `muted_text`, `border`, `glow`. |
+| `Palette::presets` | `pub fn() -> Vec<Palette>` | 5 paletas boscosas: *Bosque Profundo*, *Musgo y Roble*, *Claro del Bosque*, *Noche de Pinares*, *Helecho*. |
+| `Palette::default_forest` | `pub fn() -> Self` | Primera paleta (*Bosque Profundo*). |
+| `Palette::join` | `pub fn(&self, other: &Palette) -> Palette` | Combina nombre y slots de `other` sobre la base. |
+| `Palette::apply` | `pub fn(&self, ctx: &egui::Context)` | Construye `egui::Visuals` oscuro con colores del bosque, selección, botones, bordes y espaciado. |
+| `rgb_field` | `pub fn(ui: &mut egui::Ui, label: &str, value: &mut Rgb) -> bool` | Editor `color_edit_button_srgb` + hexadecimal; devuelve `true` si cambió. |
+
+---
+
+## `src/wallpaper.rs`
+
+| Símbolo | Firma / tipo | Contrato |
+|---|---|---|
+| `MAX_W`, `MAX_H`, `MAX_GIF_FRAMES` | `const u32`, `const u32`, `const usize` | 1600, 1000, 120. |
+| `WallpaperKind` | `enum { Forest, Image, Gif, Html, None }` | `label(self) -> &'static str`. |
+| `WallpaperFit` | `enum { Cover, Contain, Stretch, Tile }` | `label(self) -> &'static str`. |
+| `WallpaperAdjust` | `struct` | `opacity`, `blur`, `brightness`, `zoom`, `offset_x`, `offset_y`, `tint: Rgb`, `tint_strength`, `parallax`, `animation_speed`, `fit`, `animate_forest`. |
+| `WallpaperConfig` | `struct` | `kind`, `path: Option<PathBuf>`, `adjust`. Default: bosque procedimental animado. |
+| `WallpaperEngine` | `struct` | `texture`, `cache_key`, `gif_frames`, `gif_delays`, `gif_index`, `gif_timer`, `forest_clock`, `last_error`, `last_reload`, `source_mtime`. |
+| `WallpaperEngine::new` / `Default` | `pub fn() -> Self` | Motor sin textura cargada, `last_reload` hace 10 s. |
+| `WallpaperEngine::error` | `pub fn(&self) -> Option<&str>` | Último error de carga. |
+| `WallpaperEngine::invalidate` | `pub fn(&mut self)` | Limpia caché y frames GIF para recargar. |
+| `WallpaperEngine::paint` | `pub fn(&mut self, ctx: &egui::Context, rect: egui::Rect, cfg: &WallpaperConfig, dt: f32, pointer: Option<egui::Vec2>)` | Dibuja en `Order::Background`: anima GIF o bosque, detecta cambios por `mtime`/`cache_key`, aplica ajustes, paralaje y UV de zoom; en error hace fallback al bosque. |
+| `load_source` | `fn(&mut self, cfg: &WallpaperConfig, target: (u32, u32)) -> Result<RgbaImage, String>` | Despacha bosque, imagen/GIF/HTML; recarga HTML vía `render_html_wallpaper`. |
+| `load_gif` | `fn(&mut self, path: &PathBuf, target: (u32, u32)) -> Result<RgbaImage, String>` | Decodifica hasta 120 frames con `gif::DecodeOptions` y sus retardos. |
+| `fit_dimensions` | `fn(w: u32, h: u32, max_w: u32, max_h: u32) -> (u32, u32)` | Escala manteniendo proporción sin ampliar. |
+| `to_color_image` | `fn(&RgbaImage) -> egui::ColorImage` | Conversión a `ColorImage::from_rgba_unmultiplied`. |
+| `adjust_image` | `fn(&RgbaImage, &WallpaperAdjust) -> RgbaImage` | Aplica `box_blur`, brillo y tinte por píxel. |
+| `tile_image` | `fn(&RgbaImage, w: u32, h: u32) -> RgbaImage` | Repite la imagen en mosaico. |
+| `box_blur` | `fn(&RgbaImage, radius: i32, passes: usize) -> RgbaImage` | Desenfoque de caja separable por pasadas. |
+| `render_forest` | `pub fn(w: u32, h: u32, time: f32) -> RgbaImage` | Genera el bosque procedural (cielo, bruma, sol/luna, capas de árboles, hierba y motas animadas por `time`). |
+| `mix_rgb`, `scale_rgb` | `fn([u8;3], [u8;3], f32) -> [u8;3]` / `fn([u8;3], f32) -> [u8;3]` | Interpolación y escalado de color para el bosque. |
+
+---
+
+## `src/html_wallpaper.rs`
+
+| Símbolo | Firma / tipo | Contrato |
+|---|---|---|
+| `MAX_DIM` | `const u32 = 2048` | Tope de ancho/alto del rasterizado HTML. |
+| `Stop`, `Layer`, `SvgShape`, `SvgKind` | tipos internos | Paradas de gradiente; capas `Solid`, `Linear`, `Radial`, `Image`; formas `Rect`, `Circle`, `Ellipse`. |
+| `render_html_wallpaper` | `pub fn(html_path: &Path, width: u32, height: u32) -> Result<RgbaImage, String>` | Punto de entrada: lee HTML local, compone capas CSS, pinta `<img>` y `<svg>`; ignora URLs externas. |
+| `x_norm`, `y_norm` | `fn(u32, u32) -> f32` | Normalización de coordenadas de píxel a 0..1. |
+| `alpha_over` | `fn(Rgba<u8>, Rgba<u8>) -> Rgba<u8>` | Composición alfa estándar. |
+| `sample_stops` | `fn(&[Stop], f32) -> Rgba<u8>` | Interpolación de gradiente; verde bosque por defecto si no hay paradas. |
+| `collect_css`, `parse_css_vars` | `fn(&str) -> String` / `fn(&str) -> HashMap<String, String>` | Extraen bloques `<style>` y variables `--nombre`. |
+| `find_decl`, `resolve_var` | `fn(&str, &str) -> Option<&str>` / `fn(&str, &HashMap<..>) -> String` | Buscan declaraciones CSS y sustituyen `var(--x)`. |
+| `parse_color` | `fn(&str, &HashMap<..>) -> Option<Rgba<u8>>` | `#RGB`, `#RRGGBB`, `#RRGGBBAA`, `rgb()`, `rgba()` y `transparent`. |
+| `split_top_level` | `fn(&str) -> Vec<String>` | Divide listas CSS respetando paréntesis. |
+| `parse_background_value` | `fn(&str, &HashMap<..>, &Path) -> Vec<Layer>` | Interpreta `background` / `background-image` (gradientes y `url()`). |
+| `parse_stops`, `parse_img_srcs`, `resolve_local`, `parse_svg_shapes`, `attribute`, `paint_svg_shape` | helpers privados | Paradas de gradiente, `<img src>`, resolución local segura, geometría SVG y rasterizado. |
+
+---
+
+## `src/frameskip.rs`
+
+| Símbolo | Firma / tipo | Contrato |
+|---|---|---|
+| `FrameSkipMode` | `enum { Off, Manual, Auto, AutoAggressive, Eco }` | `label(self) -> &'static str`. |
+| `FrameSkipConfig` | `struct` | 15 campos: `enabled`, `mode`, `target_fps`, `min_fps_floor`, `manual_skip`, `max_skip`, `hysteresis_ms`, `sample_window`, `consecutive_slow`, `consecutive_fast`, `delta_compensation`, `learn_per_game`, `spike_boost`, `spike_percentile`, `input_latency_guard`. Default: `Auto`, 60 FPS, suelo 25, máx 6, histeresis 1.2 ms, ventana 90, rachas 4/16, compensación y aprendizaje activos. |
+| `FrameSkipConfig::effective_max_skip` | `pub fn(&self) -> u32` | `min(max_skip, target_fps/min_fps_floor - 1, 12)` con suelo ≥10. |
+| `FrameDecision` | `struct` | `present: bool`, `skip_count: u32`, `dt_ms: f32`, `frame_time_ema_ms: f32`, `p95_ms: f32`, `estimated_fps: f32`, `reason: &'static str`. |
+| `LearnedProfile` | `struct` | `avg_skip: f32`, `avg_frame_ms: f32`, `frames: u64`, `last_seen: DateTime<Utc>`. |
+| `AdaptiveFrameSkip` | `struct` | `samples: VecDeque<f32>`, `ema_ms`, `p95_ms`, `skip_count`, `slow_streak`, `fast_streak`, `frames_since_present`, `accumulated_ms`, contadores totales, `input_active`, `frame_index`, `learned: HashMap<String, LearnedProfile>`. |
+| `new` / `Default` | `pub fn() -> Self` | EMA inicial 16,67 ms, sin saltos. |
+| `set_input_active` | `pub fn(&mut self, active: bool)` | Activa el guardia de latencia de entrada (+15 % de presupuesto). |
+| `reset` | `pub fn(&mut self)` | Limpia ventana, EMA, rachas y cadencia (conserva `learned`). |
+| `prior_for` | `pub fn(&self, title_id: &str) -> Option<u32>` | Salto medio aprendido redondeado y acotado a 0..12. |
+| `stats` | `pub fn(&self) -> (u64, u64, u64)` | `(total_frames, total_presented, total_skipped)`. |
+| `pending_ms` | `pub fn(&self) -> f32` | Tiempo acumulado pendiente de entrega al próximo frame presentado. |
+| `on_frame` | `pub fn(&mut self, raw_dt_ms: f32, title_id: Option<&str>, cfg: &FrameSkipConfig) -> FrameDecision` | Motor completo: acota dt, actualiza EMA y p95, calcula cadencia con histeresis/rachas/spike/modos, aplica warm-start aprendido, acumula delta-time y decide presentar o saltar. |
+| `percentile` | `fn(&self, q: f32) -> f32` | Percentil ordenado de la ventana de muestras. |
+| `record_learning` | `fn(&mut self, title_id: &str, skip: f32, frame_ms: f32)` | EMA incremental del perfil por `title_id`, tope `MAX_LEARNED = 512`. |
+| Tests | 6 | `fast_game_never_skips`, `overloaded_game_ramps_skip_and_respects_floor`, `skip_decays_when_frame_time_recovers`, `delta_compensation_preserves_total_elapsed_time`, `manual_mode_is_exact_and_bounded`, `per_game_learning_warm_starts`. |
+
+---
+
+## `src/library.rs`
+
+| Símbolo | Firma / tipo | Contrato |
+|---|---|---|
+| `MAX_SCAN_FILES` | `const usize = 20_000` | Tope de archivos por escaneo. |
+| `GameFormat` | `enum { Nsp, Xci, Nro, Nca, Other }` | `from_ext(&str) -> Self`; `label(self) -> &'static str`. |
+| `PerGameSettings` | `struct` | `enabled_addons`, `frameskip_override`, `resolution_scale_override`, `compatibility`, `notes`. |
+| `GameEntry` | `struct` | `title_id`, `title`, `path`, `format`, `size_bytes`, `publisher`, `version`, `playtime_minutes`, `last_played`, `favorite`, `per_game`, `cover_path`, `detected_container`. |
+| `GameEntry::from_path` | `pub fn(path: &Path) -> Self` | Extrae título limpio, `title_id` de 16 hexadecimales o hash estable `CUSTOM-*`, versión `[v…]`, magic de cabecera y carátula `<TITLE_ID>.jpg/png`. |
+| `GameEntry::size_label` | `pub fn(&self) -> String` | `"X.XX GB"` o `"X.X MB"`. |
+| `clean_title`, `extract_title_id`, `extract_bracket`, `stable_hash`, `inspect_magic`, `find_cover` | helpers privados | Normalización de nombres `Title [ID] [v1.0]`, detección de magic `PFS0`/`HFS0`/`XCI`/`NRO`/`NCA`, búsqueda de portada. |
+| `Library` | `struct` | `games: Vec<GameEntry>`, `addons: HashMap<String, Vec<String>>`. |
+| `Library::file` / `load` / `save` | `pub fn` | `data_dir()/library.json`, lectura tolerante, escritura JSON pretty. |
+| `Library::scan_roots` | `pub fn(&mut self, roots: &[PathBuf]) -> usize` | Recorre raíces con `WalkDir` hasta `MAX_SCAN_FILES`, añade formatos soportados y devuelve cuántos nuevos/indexados encontró. |
+| `Library::add_file` | `pub fn(&mut self, path: PathBuf) -> bool` | Añade un archivo si no existe ya por ruta; false si no es archivo o es duplicado. |
+| `Library::scan_addons` | `pub fn(&mut self)` | Detecta subcarpetas de mods/addons junto a cada juego y las agrupa en `addons` por `title_id`. |
+
+---
+
+## `src/mod_store.rs`
+
+| Símbolo | Firma / tipo | Contrato |
+|---|---|---|
+| `BUNDLED_CATALOG` | `const &str` | `include_str!("../assets/mod_catalog.json")`. |
+| `MAX_ARCHIVE_BYTES`, `MAX_ENTRIES`, `MAX_UNCOMPRESSED` | `const` | 512 MiB, 4096, 2 GiB. |
+| `ModCategory` | `enum` (7) | `Graphics`, `Performance`, `Gameplay`, `Translation`, `Cheats`, `Framework`, `Audio`; `label(self)`. |
+| `CatalogEntry` | `struct` | `id`, `name`, `version`, `author`, `category`, `description`, `title_ids`, `file_name`, `sha256: Option<String>`, `source_url`, `notes`. |
+| `ModCatalog` | `struct` | `schema: u32`, `updated: String`, `entries: Vec<CatalogEntry>`; `bundled()`, `from_file(&Path)`, `entries_for(&str)`. |
+| `InstalledMod` | `struct` | `id`, `name`, `version`, `category`, `title_ids`, `folder`, `enabled`, `sha256`, `size_bytes`, `installed_at`, `enabled_for: Vec<String>`. |
+| `ModStoreState` | `struct` | `installed: Vec<InstalledMod>`; `file(mods_dir)` → `installed_mods.json`, `load`, `save`, `active_for(title_id)`, `toggle(index)`, `toggle_for_title(index, title_id)`. |
+| `ModStore` | `struct` | `catalog`, `state`, `mods_dir`, `last_error`; `new`, `error`, `save`, `replace_catalog`. |
+| `ModStore::install_zip` | `pub fn(&mut self, archive_path: &Path, entry: Option<&CatalogEntry>) -> Result<InstalledMod, String>` | Verifica tamaño y SHA256, extrae a `.tmp_<folder>` saneando rutas, publica por `rename`, registra el mod; rechaza el ZIP completo ante cualquier error. |
+| `ModStore::uninstall` | `pub fn(&mut self, index: usize) -> Result<(), String>` | Borra carpeta y registro. |
+| `ModStore::effective_paths` | `pub fn(&self, title_id: &str) -> Vec<PathBuf>` | Rutas activas de mods del store + subcarpetas de `mods_dir` y `load/<TITLE_ID>` estilo Lichii/Eden. |
+| `safe_relative`, `sanitize_filename`, `slugify`, `file_sha256` | helpers privados | Bloquean `..` y rutas absolutas, generan nombres de carpeta `id_<sha8>` y calculan SHA256 en bloques de 64 KiB. |
+| Tests | 5 | `bundled_catalog_parses`, `path_sanitisation_blocks_traversal`, `installed_state_roundtrip`, `duplicate_title_ids_are_handled_for_toggle`, `slug_and_filename_sanitisers`. |
+
+---
+
+## `src/import.rs`
+
+| Símbolo | Firma / tipo | Contrato |
+|---|---|---|
+| `ImportMode` | `enum { KeepOldData, Move, Link, StartFresh }` | `label(self)`, `description(self)`. |
+| `EmulatorProfile` | `struct` | `id`, `name`, `appdata_name`, `unix_name`, `data_dirs`. `known()` devuelve Lichii, Eden, yuzu, Sudachi, Ryujinx; `candidates(&self)` explora `%APPDATA%` y `~/.local/share`, `~/.config`, `~/.cache`. |
+| `DetectedProfile` | `struct` | `id`, `name`, `path`, `file_count`, `size_bytes`, `has_saves`, `has_config`, `has_sdmc`, `has_portable_user`. |
+| `detect_profiles` | `pub fn(portable_user: Option<&Path>) -> Vec<DetectedProfile>` | Detecta el primer perfil válido por emulador y cuenta hasta 50 000 archivos. |
+| `dir_stats` | `fn(&Path, usize) -> (usize, u64)` | Conteo acotado de archivos y bytes. |
+| `ImportRecord` | `struct` | `profile_id`, `profile_name`, `source`, `mode`, `destination`, `backup`, `source_backup`, `completed_at`, `copied_files`, `copied_bytes`. |
+| `ImportState` | `struct` | `history: Vec<ImportRecord>`, `interrupted: Option<ImportRecord>`; `file()` → `data_dir()/import_state.json`, `load`, `save`. |
+| `execute_import` | `pub fn(profile: &DetectedProfile, mode: ImportMode, destination_root: &Path) -> Result<ImportRecord, String>` | `StartFresh` crea el destino; `Link` crea enlace/junción; `KeepOldData`/`Move` respaldan destino existente con timestamp, registran `interrupted`, copian hasta 200 000 archivos / 32 GiB y en `Move` renombran el origen a `*.bak-<stamp>`. |
+| `copy_tree` | `fn(&Path, &Path, usize, u64) -> Result<(usize, u64), String>` | Copia recursiva con límites y preservación de estructura. |
+| `link_directory` | `fn(&Path, &Path) -> Result<(), String>` | Versión Windows (`mklink /J` vía `cmd`) y Unix (`symlink`). |
+| Tests | 3 | `known_profiles_have_expected_entries`, `copy_tree_preserves_nested_structure`, `import_modes_have_labels`. |
+
+---
+
+## `src/emulation.rs`
+
+| Símbolo | Firma / tipo | Contrato |
+|---|---|---|
+| `SessionState` | `enum { Idle, Booting, Running, Paused, Stopped, Error }` | `label(self) -> &'static str`. |
+| `FirmwareStatus` | `struct` | `firmware_dir`, `keys_dir`, `firmware_files`, `prod_keys`, `title.keys`, `console_keys`, `missing`, `ready`. |
+| `inspect_firmware` | `pub fn(cfg: &AppConfig) -> FirmwareStatus` | Lista hasta 256 archivos de firmware, comprueba `prod.keys`/`title.keys` (también `~/.switch`) y `console.keys`, marca `ready` si no faltan firmware ni `prod.keys`. |
+| `CoreSettings` | `struct` | 40 campos que describen por completo un lanzamiento: juego, `title_id`, modo consola, rutas, `mod_paths`, `enabled_addons`, gráficos, audio, región, frame-skip y `debug_port`. |
+| `CoreSettings::from_config` | `pub fn(game: &GameEntry, cfg: &AppConfig, mod_paths: Vec<PathBuf>) -> Self` | Mezcla configuración global + `PerGameSettings` (`resolution_scale_override`, `enabled_addons`) y deriva `frameskip_max_skip` de `effective_max_skip()`. |
+| `CoreSettings::write_descriptor` | `pub fn(&self, dir: &Path) -> Result<PathBuf, String>` | Escribe `dir/launch_<TITLE_ID>.json` con la configuración completa. |
+| `LogLine` | `struct` | `time`, `level`, `message`; `info`, `warn`, `error`, `format()` → `HH:MM:SS [NIVEL] mensaje`. |
+| `CompatibilityStatus` | `enum` (7) | `Perfect`, `Great`, `Playable`, `Intro`, `Menus`, `Boots`, `Crashes`; `label(self)`. |
+| `CompatibilityReport` | `struct` | Esquema 1, título, estado, FPS medios/mínimos, p95, saltos medios, minutos, consola, gráficos, addons, OS, CPU/GPU y notas. |
+| `host_gpu_name` | `pub fn() -> String` | `wmic path win32_VideoController get name` en Windows, `lspci` en Unix, `"Desconocida"` si falla. |
+| `EmulationSession` | `struct` | `game`, `state`, `settings`, `frame_skip: AdaptiveFrameSkip`, `started`, `last_decision`, `fps_ema`, `frame_ms_ema`, `frames_rendered`, `logs`, `saves`, `external_pid`. |
+| `EmulationSession::start` | `pub fn(game: GameEntry, cfg: &AppConfig, mod_paths: Vec<PathBuf>) -> Self` | Genera descriptor, busca `romaslator-core.exe` junto al ejecutable y lo lanza con `--descriptor`, o registra WARN y usa el arnés integrado. |
+| `EmulationSession::log` | `pub fn(&mut self, line: LogLine)` | Añade línea con recorte a 2000 (drain de las 500 más antiguas). |
+| `EmulationSession::tick` | `pub fn(&mut self, raw_dt_ms: f32) -> bool` | Avanza un frame mediante `AdaptiveFrameSkip::on_frame`, actualiza `fps_ema` y `frame_ms_ema`, devuelve si se presentó. |
+| `pause`, `resume`, `stop` | `pub fn(&mut self)` | Cambian estado; `stop` termina el núcleo externo (`taskkill /F` / `kill`) y registra resumen. |
+| `save_state` | `pub fn(&mut self, slot: u32, cfg: &AppConfig) -> Result<SaveSlot, String>` | Escribe `saves/<TITLE_ID>/slot_NN.json` con tiempo de juego y `learned_skip`. |
+| `load_state` | `pub fn(&mut self, slot: u32, cfg: &AppConfig) -> Result<(), String>` | Valida el JSON de la ranura y registra la carga. |
+| `compatibility_report` | `pub fn(&self) -> CompatibilityReport` | Clasifica `Perfect`/`Great`/`Playable`/`Boots` por `fps_ema` y rellena telemetría de hardware. |
+| `SettingsBridge` | `trait` + `impl for CoreSettings` | `frameskip_mode_config(&self) -> FrameSkipConfig` reconstruye el motor desde el descriptor. |
+| `CliArgs` | `struct` | `game_path`, `config_path`, `debug_port`, `fullscreen`, `null_render`, `single_core`, `user_index`, `input_profile`, `log_filter`, `show_version`, `show_help`. `parse()` y `from_iter()`. |
+| Tests | 2 | `cli_parses_all_flags`, `core_settings_applies_per_game_overrides`. |
+
+---
+
+## `src/ui/mod.rs`
+
+| Símbolo | Firma / tipo | Contrato |
+|---|---|---|
+| `AppTab` | `enum` (7) | `Library`, `AdvancedGraphics`, `Appearance`, `ModStore`, `System`, `Import`, `Logs`; `label(self)`. |
+| `RomaslatorApp` | `struct` | Estado compartido de la UI (24 campos): `cfg`, `library`, `mod_store`, `wallpaper_engine`, `session`, `tab`, filtros, selección, asistentes, banderas de guardado y `frame_watch`. |
+| `new` | `pub fn(cc: &eframe::CreationContext<'_>, config_path: Option<PathBuf>) -> Self` | Aplica `--config`, carga y valida estado, escanea biblioteca, aplica paleta, prepara asistente de importación. |
+| `push_log` | `pub fn(&mut self, line: LogLine)` | Añade a la sesión activa o refleja en `status_message`. |
+| `mark_dirty`, `save_now` | `pub fn(&mut self)` | Marcan cambios y persisten config + biblioteca + mods. |
+| `active_palette`, `apply_theme`, `tint_color`, `rgb_from_color` | `pub fn` | Helpers de paleta y conversión de color. |
+| `filtered_games` | `pub fn(&self) -> Vec<usize>` | Índices de juegos que coinciden con `search` por título o `title_id`. |
+| `launch_selected`, `stop_session` | `pub fn(&mut self)` | Inician `EmulationSession::start` con `mod_store.effective_paths` y abrir *Registros*, o detienen la sesión. |
+| `header_card`, `header_card_static`, `section_title`, `section_title_static` | `pub fn` | Tarjetas y títulos de sección con la paleta activa; las variantes `_static` permiten dibujar sin `&self`. |
+| `eframe::App::logic` | `fn(&mut self, ctx, frame)` | Reloj de frames, `session.tick`, repaints de GIF/bosque/sesión, autoguardado a los 2 s. |
+| `eframe::App::ui` | `fn(&mut self, ui, frame)` | Aplica tema, pinta fondo, barra superior, despacha pestaña y modales. |
+
+## Vistas `src/ui/`
+
+| Archivo | Función | Contrato |
+|---|---|---|
+| `menu_bar.rs` | `draw_menu_bar(&mut self, root: &mut egui::Ui)` | Panel superior con 7 pestañas, FPS, acciones Pausa/Reanudar/Detener y línea de estado. |
+| `library_view.rs` | `draw_library(&mut self, ui)` | Buscador, cuadrícula de carátulas, selección y acciones rápidas. |
+| | `draw_game_details(&mut self, ui)` | Favorito, lanzar, abrir carpetas, override de resolución, addons y notas por juego. |
+| | `truncate(&str, usize) -> String`, `ctx_texture(&egui::Context, &str, image::RgbaImage) -> egui::TextureHandle`, `open_in_explorer(&Path) -> Result<(), String>` | Utilidades de texto, textura de carátula y `explorer`/`xdg-open`. |
+| `advanced_graphics.rs` | `draw_advanced_graphics(&mut self, ui)` | Cabecera con *Restablecer gráficos* y *Aplicar recomendados*, y tres secciones. |
+| | `apply_recommended_graphics(&mut self)` | Restaura perfil recomendado incluyendo `FrameSkipConfig::default()`. |
+| | `draw_frameskip_section(&mut self, ui)` | **Frame-skip genérico global**: modo, activar, target FPS, suelo, máximo, histeresis, ventana, rachas, spike boost, compensación, aprendizaje, guardia de entrada y telemetría. |
+| | `draw_renderer_section(&mut self, ui)` | Escala, upscaler, frame generation, VSync, límite FPS, backend, HDR, dithering, modo dock. |
+| | `draw_enhancements_section(&mut self, ui)` | GPU thread split, NX2 boost, hilos CPU, fastmem, cachés, compilación asíncrona, overlay de rendimiento. |
+| `appearance_view.rs` | `draw_appearance(&mut self, ui)` | Selector de paleta + editor + controles de fondo. |
+| | `draw_palette_editor_static(ui, p, pal, ...)` | Edición RGB de los 11 slots y radio/brillo de tarjetas. |
+| | `draw_wallpaper_controls_static(ui, p, wp) -> bool` | Selección de tipo y archivo, y todos los ajustes de `WallpaperAdjust`. |
+| `mod_store_view.rs` | `draw_mod_store(&mut self, ui)` | Carga de catálogo JSON, filtros/categorías, instalación ZIP, activado por título, desinstalación y apertura de carpetas. |
+| | `open_url(&str) -> Result<(), String>` | `cmd /C start` / `xdg-open`. |
+| `system_view.rs` | `draw_system(&mut self, ui)` | Consola/región/idioma, audio, controles, rutas editables, raíces de biblioteca, firmware/claves y ranuras 1–8. |
+| `import_view.rs` | `draw_import(&mut self, ui)` | Lista de perfiles detectados, selección de modo y ejecución de `execute_import`. |
+| | `draw_import_wizard(&mut self, ctx)` | Modal de primera ejecución y recuperación de importación interrumpida. |
+| `logs_view.rs` | `draw_logs(&mut self, ui)` | Telemetría de sesión (FPS EMA, EMA ms, p95, saltos, presentados/total, GPU, PID), controles y log filtrable. |
+| | `draw_report_editor(&mut self, ctx)` | Modal para revisar y editar el `CompatibilityReport` antes de enviarlo. |
