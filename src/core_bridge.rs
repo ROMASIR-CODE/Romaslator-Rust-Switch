@@ -814,6 +814,61 @@ pub fn reset_fullscreen_state() {
 #[cfg(not(windows))]
 pub fn reset_fullscreen_state() {}
 
+/// Keeps the freshly launched core window maximised and free of third-party
+/// branding from a dedicated thread. eframe can sit between repaints for over a
+/// second during boot, so Win32 window work cannot wait on the UI event loop.
+#[cfg(windows)]
+pub struct BootWatcher {
+    wake: mpsc::Sender<()>,
+    thread: Option<std::thread::JoinHandle<()>>,
+}
+
+#[cfg(windows)]
+impl BootWatcher {
+    pub fn install(pid: u32, title: String) -> Self {
+        let (wake, rx) = mpsc::channel::<()>();
+        let thread = std::thread::spawn(move || {
+            let boot_end = std::time::Instant::now() + std::time::Duration::from_millis(2500);
+            loop {
+                // Retitle first: SW_MAXIMIZE can block until the core pumps
+                // messages, which is exactly when branding must already be gone.
+                let _ = retitle_core_window(pid, &title);
+                let _ = ensure_game_maximized(pid);
+                let interval = if std::time::Instant::now() < boot_end {
+                    std::time::Duration::from_millis(20)
+                } else {
+                    std::time::Duration::from_millis(250)
+                };
+                match rx.recv_timeout(interval) {
+                    Ok(()) | Err(mpsc::RecvTimeoutError::Disconnected) => break,
+                    Err(mpsc::RecvTimeoutError::Timeout) => {}
+                }
+            }
+        });
+        Self { wake, thread: Some(thread) }
+    }
+}
+
+#[cfg(windows)]
+impl Drop for BootWatcher {
+    fn drop(&mut self) {
+        let _ = self.wake.send(());
+        if let Some(t) = self.thread.take() {
+            let _ = t.join();
+        }
+    }
+}
+
+#[cfg(not(windows))]
+pub struct BootWatcher;
+
+#[cfg(not(windows))]
+impl BootWatcher {
+    pub fn install(_pid: u32, _title: String) -> Self {
+        Self
+    }
+}
+
 /// Global low-level keyboard watcher delivering a signal on every F11 press,
 /// even when the game window holds keyboard focus.
 #[cfg(windows)]

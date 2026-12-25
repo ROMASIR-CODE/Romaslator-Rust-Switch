@@ -18,7 +18,7 @@ pub mod system_view;
 use crate::artwork::ArtworkWorker;
 use crate::benchmark::BenchmarkComparison;
 use crate::config::AppConfig;
-use crate::core_bridge::{F11Watcher, LAST_CORE_FPS};
+use crate::core_bridge::{BootWatcher, F11Watcher, LAST_CORE_FPS};
 use crate::emulation::{CliArgs, CompatibilityStatus, EmulationSession, LogLine, SessionState};
 use crate::import::{DetectedProfile, ImportMode, ImportState};
 use crate::library::Library;
@@ -146,6 +146,7 @@ pub struct RomaslatorApp {
     pub game_bar_mode: bool,
     pub bar_visible: bool,
     pub f11_watcher: Option<F11Watcher>,
+    pub boot_watcher: Option<BootWatcher>,
     pub game_rect: Option<[f32; 4]>,
     pub menu_size: Option<egui::Vec2>,
     pub benchmark_job: Option<BenchmarkJob>,
@@ -239,6 +240,7 @@ impl RomaslatorApp {
             game_bar_mode: false,
             bar_visible: true,
             f11_watcher: None,
+            boot_watcher: None,
             game_rect: None,
             menu_size: None,
             benchmark_job: None,
@@ -424,6 +426,11 @@ impl RomaslatorApp {
             self.ctx.send_viewport_cmd(egui::ViewportCommand::Visible(false));
             self.window_hidden_for_game = true;
         }
+        if (use_bar || hide) && self.session.as_ref().is_some_and(EmulationSession::core_running) {
+            if let Some(pid) = self.session.as_ref().and_then(|s| s.external_pid) {
+                self.boot_watcher = Some(BootWatcher::install(pid, format!("Romaslator — {title}")));
+            }
+        }
         // The core's WASAPI session appears a few seconds after boot; retry the
         // live volume/mute until the process is registered with the audio engine.
         self.audio_apply_deadline = Some(std::time::Instant::now() + Duration::from_secs(8));
@@ -442,6 +449,9 @@ impl RomaslatorApp {
     /// Restore the Romaslator window as soon as the game process exits.
     fn sync_game_window(&mut self) {
         let running = self.session.as_ref().is_some_and(EmulationSession::core_running);
+        if !running {
+            self.boot_watcher = None;
+        }
         if !running && self.game_bar_mode {
             self.game_bar_mode = false;
             self.f11_watcher = None;
