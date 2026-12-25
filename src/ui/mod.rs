@@ -18,7 +18,7 @@ pub mod system_view;
 use crate::artwork::ArtworkWorker;
 use crate::benchmark::BenchmarkComparison;
 use crate::config::AppConfig;
-use crate::core_bridge::F11Watcher;
+use crate::core_bridge::{F11Watcher, LAST_CORE_FPS};
 use crate::emulation::{CliArgs, CompatibilityStatus, EmulationSession, LogLine, SessionState};
 use crate::import::{DetectedProfile, ImportMode, ImportState};
 use crate::library::Library;
@@ -163,6 +163,10 @@ impl RomaslatorApp {
         if let Some(path) = config_path {
             crate::config::set_config_override(path);
         }
+        let cli_args = CliArgs::parse();
+        // Direct `-g <game>` launches skip library-wide indexing and profile
+        // discovery: they only need the requested title and the active config.
+        let direct_launch = cli_args.game_path.is_some();
         let _ = crate::artwork::seed_chosen_from_profile();
         let mut cfg = AppConfig::load();
         cfg.sync_core_options();
@@ -171,13 +175,15 @@ impl RomaslatorApp {
         cfg.theme.palette.apply(&cc.egui_ctx);
 
         let mut library = Library::load();
-        let scanned = library.scan_roots(&cfg.library_roots);
-        let _ = library.save();
+        let scanned = if direct_launch { 0 } else { library.scan_roots(&cfg.library_roots) };
+        if !direct_launch {
+            let _ = library.save();
+        }
         let mut wallpaper_engine = WallpaperEngine::new();
         wallpaper_engine.banner_config = cfg.customization.banners.clone();
         let mod_store = ModStore::new(cfg.paths.mods_dir.clone());
         let import_state = ImportState::load();
-        let detected_profiles = crate::import::detect_profiles(None);
+        let detected_profiles = if direct_launch { Vec::new() } else { crate::import::detect_profiles(None) };
         let show_import_wizard = import_state.interrupted.is_some()
             || (detected_profiles.is_empty() == false && cfg.mod_store.installed.is_empty()
                 && !crate::config::config_dir().join("import_dismissed").exists());
@@ -223,7 +229,7 @@ impl RomaslatorApp {
             show_statusbar: true,
             active_root: None,
             cover_cache: HashMap::new(),
-            cli_args: CliArgs::parse(),
+            cli_args,
             options_search: String::new(),
             options_section: 0,
             options_player: 0,
@@ -568,13 +574,32 @@ impl eframe::App for RomaslatorApp {
         self.frame_watch = std::time::Instant::now();
         self.wallpaper_dt = dt;
 
-        // Tick the session's generic frame-skip engine with real frame timing.
+        // Tick the session's frame-skip telemetry with real core frame timing.
+        // UI repaints run far slower than guest frames during gameplay, so
+        // feeding the UI delta here would fake a stall and corrupt the stats.
         let raw_dt_ms = dt * 1000.0;
         if let Some(session) = self.session.as_mut() {
             session.poll_core();
             if session.state == crate::emulation::SessionState::Running {
-                session.tick(raw_dt_ms);
-                ctx.request_repaint_after(Duration::from_millis(16));
+                let core_fps = LAST_CORE_FPS.load(std::sync::atomic::Ordering::Relaxed);
+                let frame_ms = if self.game_bar_mode && core_fps > 0 {
+                    1000.0 / core_fps as f32
+                } else {
+                    raw_dt_ms
+                };
+                session.tick(frame_ms);
+                let cadence = if self.game_bar_mode {
+                    if session.started.elapsed() < Duration::from_secs(4) {
+                        Duration::from_millis(66)
+                    } else if self.bar_visible {
+                        Duration::from_millis(100)
+                    } else {
+                        Duration::from_millis(250)
+                    }
+                } else {
+                    Duration::from_millis(16)
+                };
+                ctx.request_repaint_after(cadence);
             }
         }
         if self.window_hidden_for_game {
@@ -643,16 +668,18 @@ impl eframe::App for RomaslatorApp {
             self.return_to_menu(None);
             return;
         }
-        if self.cfg.theme.wallpaper.kind == crate::wallpaper::WallpaperKind::Gif {
-            ctx.request_repaint_after(Duration::from_millis(66));
-        } else if self.cfg.theme.wallpaper.kind == crate::wallpaper::WallpaperKind::Banners
-            || (self.cfg.customization.banners.enabled && self.cfg.customization.artwork.show_library_banner)
-        {
-            ctx.request_repaint_after(Duration::from_millis(66));
-        } else if self.cfg.theme.wallpaper.kind == crate::wallpaper::WallpaperKind::Forest
-            && self.cfg.theme.wallpaper.adjust.animate_forest
-        {
-            ctx.request_repaint_after(Duration::from_millis(250));
+        if !self.game_bar_mode && !self.window_hidden_for_game {
+            if self.cfg.theme.wallpaper.kind == crate::wallpaper::WallpaperKind::Gif {
+                ctx.request_repaint_after(Duration::from_millis(66));
+            } else if self.cfg.theme.wallpaper.kind == crate::wallpaper::WallpaperKind::Banners
+                || (self.cfg.customization.banners.enabled && self.cfg.customization.artwork.show_library_banner)
+            {
+                ctx.request_repaint_after(Duration::from_millis(66));
+            } else if self.cfg.theme.wallpaper.kind == crate::wallpaper::WallpaperKind::Forest
+                && self.cfg.theme.wallpaper.adjust.animate_forest
+            {
+                ctx.request_repaint_after(Duration::from_millis(250));
+            }
         }
         if self.needs_save && self.last_config_save.map(|t| t.elapsed() > Duration::from_secs(2)).unwrap_or(true) {
             self.save_now();

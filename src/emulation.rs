@@ -317,6 +317,7 @@ pub struct EmulationSession {
     pub external_pid: Option<u32>,
     pub core_path: Option<PathBuf>,
     pub core_config_path: Option<PathBuf>,
+    last_retitle: Instant,
     core_child: Option<Child>,
 }
 
@@ -429,6 +430,7 @@ impl EmulationSession {
             external_pid,
             core_path,
             core_config_path,
+            last_retitle: Instant::now() - std::time::Duration::from_secs(1),
             core_child,
         }
     }
@@ -455,7 +457,17 @@ impl EmulationSession {
             )));
             return;
         }
-        if self.state == SessionState::Running {
+        // The core recreates/rewrites its caption while the GPU swapchain comes
+        // up, so retry aggressively during boot and back off once it settles.
+        let retitle_interval = if self.started.elapsed() < std::time::Duration::from_secs(4) {
+            std::time::Duration::from_millis(80)
+        } else {
+            std::time::Duration::from_millis(250)
+        };
+        if self.state == SessionState::Running
+            && self.last_retitle.elapsed() >= retitle_interval
+        {
+            self.last_retitle = Instant::now();
             let pid = child.id();
             let title = format!("Romaslator — {}", self.game.title);
             crate::core_bridge::retitle_core_window(pid, &title);

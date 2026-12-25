@@ -123,7 +123,6 @@ fn main() -> eframe::Result<()> {
             let mut app = RomaslatorApp::new(cc, args.config_path.clone());
             if let Some(path) = args.game_path.clone().or_else(|| std::env::args().skip(1).next().map(std::path::PathBuf::from).filter(|p| !p.starts_with("-"))) {
                 if app.library.add_file(path.clone()) {
-                    let _ = app.library.save();
                     if let Some(idx) = app.library.games.iter().position(|g| g.path == path) {
                         app.selected_game = Some(idx);
                         app.launch_selected();
