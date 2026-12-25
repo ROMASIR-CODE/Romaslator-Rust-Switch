@@ -153,6 +153,8 @@ pub struct GraphicsConfig {
     pub async_shader_compilation: bool,
     pub pipeline_cache: bool,
     pub shader_cache: bool,
+    #[serde(default = "default_true")]
+    pub preload_shaders: bool,
     pub texture_filter: String,
     pub anisotropic_filtering: u32,
     pub anti_aliasing: String,
@@ -180,6 +182,7 @@ impl Default for GraphicsConfig {
             async_shader_compilation: true,
             pipeline_cache: true,
             shader_cache: true,
+            preload_shaders: true,
             texture_filter: "Auto".into(),
             anisotropic_filtering: 4,
             anti_aliasing: "Auto".into(),
@@ -243,6 +246,10 @@ fn default_audio_volume() -> f32 {
 
 fn default_sound_index() -> u32 {
     0
+}
+
+fn default_true() -> bool {
+    true
 }
 
 impl SystemConfig {
@@ -530,9 +537,6 @@ pub struct AppConfig {
     pub customization: UiCustomization,
 }
 
-fn default_true() -> bool {
-    true
-}
 
 impl Default for AppConfig {
     fn default() -> Self {

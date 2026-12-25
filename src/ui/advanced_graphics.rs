@@ -46,6 +46,7 @@ impl RomaslatorApp {
         g.async_shader_compilation = true;
         g.pipeline_cache = true;
         g.shader_cache = true;
+        g.preload_shaders = true;
         g.gpu_thread_split = true;
         g.nx2_boost = true;
         g.cpu_thread_count = 4;
@@ -181,7 +182,17 @@ impl RomaslatorApp {
         dirty |= icons::checkbox(ui, Icon::Display, &mut g.vsync, "VSync", p.menu_accent.color()).changed();
         dirty |= icons::checkbox(ui, Icon::Display, &mut g.hdr, "Salida HDR nativa (Switch 2)", p.menu_accent.color()).changed();
         dirty |= icons::checkbox(ui, Icon::Display, &mut g.dithering, "Dithering", p.menu_accent.color()).changed();
-        dirty |= icons::checkbox(ui, Icon::Display, &mut g.docked_mode, "Modo acoplado (docked)", p.menu_accent.color()).changed();
+        ui.horizontal(|ui| {
+            ui.label("Modo de consola:");
+            if icons::selectable_label(ui, Icon::Display, !g.docked_mode, "Handheld (720p)", p.menu_accent.color(), p.glow.color()).clicked() {
+                g.docked_mode = false;
+                dirty = true;
+            }
+            if icons::selectable_label(ui, Icon::Display, g.docked_mode, "Docked (1080p)", p.menu_accent.color(), p.glow.color()).clicked() {
+                g.docked_mode = true;
+                dirty = true;
+            }
+        });
         dirty |= icons::checkbox(ui, Icon::Eye, &mut g.show_performance_overlay, "Superposición de rendimiento", p.menu_accent.color()).changed();
         ui.horizontal(|ui| {
             egui::ComboBox::from_label("Filtro de texturas")
@@ -212,6 +223,7 @@ impl RomaslatorApp {
         dirty |= icons::checkbox(ui, Icon::Bolt, &mut g.nx2_boost, "NX2 boost (optimizaciones Switch 2)", p.menu_accent.color()).changed();
         dirty |= icons::checkbox(ui, Icon::Bolt, &mut g.fast_memcpy, "Fastmem / MMU de host (CPU)", p.menu_accent.color()).changed();
         dirty |= icons::checkbox(ui, Icon::Chip, &mut g.async_shader_compilation, "Compilación asíncrona de shaders", p.menu_accent.color()).changed();
+        dirty |= icons::checkbox(ui, Icon::Bolt, &mut g.preload_shaders, "Precargar shaders al iniciar el juego", p.menu_accent.color()).changed();
         dirty |= icons::checkbox(ui, Icon::Chip, &mut g.pipeline_cache, "Caché persistente de pipelines", p.menu_accent.color()).changed();
         dirty |= icons::checkbox(ui, Icon::Chip, &mut g.shader_cache, "Caché persistente de shaders", p.menu_accent.color()).changed();
         dirty |= icons::checkbox(ui, Icon::Chip, &mut g.disable_surface_cache, "Desactivar caché de superficies", p.menu_accent.color()).changed();

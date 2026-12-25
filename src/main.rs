@@ -79,7 +79,7 @@ fn main() -> eframe::Result<()> {
             println!("  -h, --help                   Ayuda");
             return Ok(());
         }
-        println!("Romaslator 1.0.0");
+        println!("Romaslator 1.0.2");
         return Ok(());
     }
 

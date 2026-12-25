@@ -297,7 +297,7 @@ pub fn catalog() -> Vec<OptionGroup> {
             e!("System", "time_zone_index", "Zona horaria", "Zona horaria del reloj interno", Icon::Clock, TIMEZONE),
             t!("System", "device_name", "Nombre del dispositivo", "Nombre visible del sistema emulado", Icon::Settings),
             i!("System", "current_user", "Usuario activo", "Índice de la cuenta de usuario (0..7)", Icon::Settings, 0, 7, 1),
-            b!("System", "use_docked_mode", "Modo sobremesa", "Conecta la consola al televisor", Icon::Display),
+            b!("System", "use_docked_mode", "Modo de consola (Docked/Handheld)", "Docked 1080p o Handheld 720p", Icon::Display),
             i!("System", "fast_cpu_time", "Tiempo CPU rápido", "Aceleración del reloj de CPU del sistema", Icon::Clock, 0, 10, 1),
             i!("System", "fast_gpu_time", "Tiempo GPU rápido", "Aceleración del reloj de GPU del sistema", Icon::Clock, 0, 10, 1),
             b!("System", "custom_rtc_enabled", "Reloj personalizado", "Fija una fecha y hora manuales", Icon::Clock),

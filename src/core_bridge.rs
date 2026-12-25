@@ -306,17 +306,48 @@ pub fn write_core_config(settings: &CoreSettings) -> Result<PathBuf, String> {
     if let Some(aa) = aa_id(&settings.anti_aliasing) {
         set_ini_value(&mut lines, "Renderer", "anti_aliasing", &aa.to_string());
     }
-    // Internal resolution scale: the core uses an integer preset index. Keep the
-    // profile's `resolution_setup` for 1x/Auto and map the common ratios.
-    match settings.resolution_scale {
-        x if (x - 0.5).abs() < 0.01 => set_ini_value(&mut lines, "Renderer", "resolution_setup", "0"),
-        x if (x - 0.75).abs() < 0.01 => set_ini_value(&mut lines, "Renderer", "resolution_setup", "1"),
-        x if (x - 1.0).abs() < 0.01 => {}
-        x if (x - 1.5).abs() < 0.01 => set_ini_value(&mut lines, "Renderer", "resolution_setup", "4"),
-        x if (x - 2.0).abs() < 0.01 => set_ini_value(&mut lines, "Renderer", "resolution_setup", "5"),
-        x if (x - 3.0).abs() < 0.01 => set_ini_value(&mut lines, "Renderer", "resolution_setup", "6"),
-        x if (x - 4.0).abs() < 0.01 => set_ini_value(&mut lines, "Renderer", "resolution_setup", "7"),
-        _ => {}
+    // Texture/upscaling filter: map the UI selection to the core scaling_filter enum.
+    let scaling_filter = match settings.texture_filter.trim().to_lowercase().as_str() {
+        "nearest" | "mǭs cercano" | "mas cercano" => 0,
+        "bilinear" | "bilineal" => 1,
+        "bicubic" | "bicǧbico" | "bicubico" => 2,
+        "gaussian" | "gaussiano" => 3,
+        "lanczos" => 4,
+        "scaleforce" => 5,
+        "fsr" => 6,
+        "area" | "ǭrea" => 7,
+        "mmpx" => 12,
+        "sgsr" => 13,
+        "sgsr edge" => 14,
+        "fsr 3" => 15,
+        _ => 1, // Bilineal por defecto: estable y sin artefactos de textura
+    };
+    set_ini_value(&mut lines, "Renderer", "scaling_filter", &scaling_filter.to_string());
+    // ASTC texture decode/recompression: valores estables para evitar artefactos.
+    set_ini_value(&mut lines, "Renderer", "accelerate_astc", "1");
+    set_ini_value(&mut lines, "Renderer", "astc_recompression", "2");
+    set_ini_value(&mut lines, "Renderer", "use_reactive_flushing", "true");
+    set_ini_value(&mut lines, "Renderer", "use_video_framerate", "false");
+    // Internal resolution scale: the core uses an integer preset index.
+    // Index matches RESOLUTION: 0=0.25x,1=0.5x,2=0.75x,3=1x,4=1.25x,5=1.5x,6=2x,7=3x,8=4x,9=5x,10=6x,11=7x,12=8x
+    let res_idx = match () {
+        _ if (settings.resolution_scale - 0.25).abs() < 0.01 => Some("0"),
+        _ if (settings.resolution_scale - 0.5).abs() < 0.01 => Some("1"),
+        _ if (settings.resolution_scale - 0.75).abs() < 0.01 => Some("2"),
+        _ if (settings.resolution_scale - 1.0).abs() < 0.01 => Some("3"),
+        _ if (settings.resolution_scale - 1.25).abs() < 0.01 => Some("4"),
+        _ if (settings.resolution_scale - 1.5).abs() < 0.01 => Some("5"),
+        _ if (settings.resolution_scale - 2.0).abs() < 0.01 => Some("6"),
+        _ if (settings.resolution_scale - 3.0).abs() < 0.01 => Some("7"),
+        _ if (settings.resolution_scale - 4.0).abs() < 0.01 => Some("8"),
+        _ if (settings.resolution_scale - 5.0).abs() < 0.01 => Some("9"),
+        _ if (settings.resolution_scale - 6.0).abs() < 0.01 => Some("10"),
+        _ if (settings.resolution_scale - 7.0).abs() < 0.01 => Some("11"),
+        _ if (settings.resolution_scale - 8.0).abs() < 0.01 => Some("12"),
+        _ => None,
+    };
+    if let Some(idx) = res_idx {
+        set_ini_value(&mut lines, "Renderer", "resolution_setup", idx);
     }
 
     // --- Core / CPU ---
@@ -334,10 +365,11 @@ pub fn write_core_config(settings: &CoreSettings) -> Result<PathBuf, String> {
     set_ini_value(&mut lines, "Core", "sync_core_speed", "false");
     set_ini_value(&mut lines, "Core", "fast_cpu_time", "0");
     set_ini_value(&mut lines, "Core", "fast_gpu_time", "1");
-    // Skip synchronous shader precompilation at boot; async compilation and
-    // the on-disk caches warm up while the game is already running.
-    set_ini_value(&mut lines, "Renderer", "precache_shaders", "0");
-    set_ini_value(&mut lines, "Renderer", "build_all_cached_shaders", "false");
+    // Shader preload: when enabled, compile cached shaders before gameplay to
+    // reduce stutter; async compilation stays enabled as fallback.
+    let preload = settings.preload_shaders;
+    set_ini_value(&mut lines, "Renderer", "precache_shaders", if preload { "2" } else { "0" });
+    set_ini_value(&mut lines, "Renderer", "build_all_cached_shaders", &preload.to_string());
 
     // --- System ---
     set_ini_value(&mut lines, "System", "device_name", "Romaslator");
@@ -368,6 +400,12 @@ pub fn write_core_config(settings: &CoreSettings) -> Result<PathBuf, String> {
 
     // Explicitly edited options win over global Romaslator settings.
     crate::options::apply_options(&mut lines, &settings.core_options);
+
+    // Precarga de shaders controlada por Romaslator (si esta habilitada).
+    if settings.preload_shaders {
+        set_ini_value(&mut lines, "Renderer", "precache_shaders", "2");
+        set_ini_value(&mut lines, "Renderer", "build_all_cached_shaders", "true");
+    }
 
     // Direct fullscreen launch: no window chrome, no prompt, no extra frontend.
     set_ini_value(&mut lines, "Renderer", "fullscreen_mode", "1");
@@ -448,6 +486,43 @@ pub fn parse_caption_fps(caption: &str) -> Option<u32> {
     (fps.is_finite() && fps >= 0.0).then_some(fps as u32)
 }
 
+#[cfg(windows)]
+fn apply_romaslator_icon(hwnd: *mut std::ffi::c_void) {
+    use std::os::windows::ffi::OsStrExt;
+    use std::sync::OnceLock;
+    type Hicon = *mut std::ffi::c_void;
+    type Hwnd = *mut std::ffi::c_void;
+    #[link(name = "shell32")]
+    extern "system" {
+        fn ExtractIconExW(lpszFile: *const u16, nIconIndex: i32, phiconLarge: *mut Hicon, phiconSmall: *mut Hicon, nIcons: u32) -> u32;
+    }
+    #[link(name = "user32")]
+    extern "system" {
+        fn SendMessageW(hWnd: Hwnd, Msg: u32, wParam: usize, lParam: isize) -> isize;
+    }
+    const WM_SETICON: u32 = 0x0080;
+    const ICON_SMALL: usize = 0;
+    const ICON_BIG: usize = 1;
+    static ICONS: OnceLock<(usize, usize)> = OnceLock::new();
+    let (large, small) = *ICONS.get_or_init(|| {
+        let exe = match std::env::current_exe() { Ok(p) => p, Err(_) => return (0usize, 0usize) };
+        let wide: Vec<u16> = exe.as_os_str().encode_wide().chain(Some(0)).collect();
+        let mut large: Hicon = std::ptr::null_mut();
+        let mut small: Hicon = std::ptr::null_mut();
+        let n = unsafe { ExtractIconExW(wide.as_ptr(), 0, &mut large, &mut small, 1) };
+        if n == 0 { return (0usize, 0usize); }
+        (large as usize, small as usize)
+    });
+    if large == 0 && small == 0 { return; }
+    unsafe {
+        if large != 0 { SendMessageW(hwnd, WM_SETICON, ICON_BIG, large as isize); }
+        if small != 0 { SendMessageW(hwnd, WM_SETICON, ICON_SMALL, small as isize); }
+    }
+}
+
+#[cfg(not(windows))]
+fn apply_romaslator_icon(_hwnd: *mut std::ffi::c_void) {}
+
 /// Rewrite the visible game window title so no third-party brand appears on screen.
 /// The core refreshes its caption with live FPS, so callers re-apply while running.
 #[cfg(windows)]
@@ -492,6 +567,7 @@ pub fn retitle_core_window(pid: u32, title: &str) -> bool {
                 LAST_CORE_FPS.store(fps, Ordering::Relaxed);
             }
         }
+        apply_romaslator_icon(hwnd);
         if existing == state.expected {
             state.done = true;
             return 0;
