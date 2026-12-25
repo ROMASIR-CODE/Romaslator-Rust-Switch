@@ -248,6 +248,8 @@ pub struct AppConfig {
     pub favorite_titles: Vec<String>,
     pub accent_override: Option<Rgb>,
     pub log_level: String,
+    #[serde(default)]
+    pub core_executable: Option<PathBuf>,
 }
 
 impl Default for AppConfig {
@@ -263,6 +265,7 @@ impl Default for AppConfig {
             favorite_titles: Vec::new(),
             accent_override: None,
             log_level: "info".into(),
+            core_executable: None,
         }
     }
 }

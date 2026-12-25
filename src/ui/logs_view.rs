@@ -37,9 +37,20 @@ impl RomaslatorApp {
                     session.frame_skip.stats().1,
                     session.frame_skip.stats().0,
                     host_gpu_name(),
-                    if let Some(pid) = session.external_pid { format!("núcleo PID {pid}") } else { "arnés integrado".into() }
+                    if let Some(pid) = session.external_pid { format!("núcleo PID {pid}") } else { "sin núcleo".into() }
                 ),
             );
+            if let Some(core) = session.core_path.as_ref() {
+                ui.label(egui::RichText::new(format!("Núcleo: {}", core.display())).small());
+            }
+            if let Some(ini) = session.core_config_path.as_ref() {
+                ui.horizontal(|ui| {
+                    ui.label(egui::RichText::new(format!("Config: {}", ini.display())).small());
+                    if ui.small_button("Abrir INI").clicked() {
+                        let _ = super::library_view::open_in_explorer(ini);
+                    }
+                });
+            }
             ui.horizontal_wrapped(|ui| {
                 if state == crate::emulation::SessionState::Running {
                     if ui.button("⏸ Pausar").clicked() { self.session.as_mut().unwrap().pause(); }

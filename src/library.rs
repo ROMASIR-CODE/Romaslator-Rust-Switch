@@ -229,6 +229,19 @@ fn find_cover(dir: &Path, title_id: &str, title: &str) -> Option<PathBuf> {
         candidates.push(art.join(format!("{compact}.{ext}")));
         candidates.push(art.join("cover").join(format!("{compact}.{ext}")));
     }
+    // Banners, boxart and hero art already cached by Lichii for loaded games.
+    if let Some(lichii) = crate::core_bridge::lichii_profile_dir() {
+        let lichii_art = lichii.join("artwork");
+        for folder in ["banner", "boxart", "hero", "cover", "sgdb", ""] {
+            for ext in ["jpg", "png"] {
+                let base = if folder.is_empty() { lichii_art.clone() } else { lichii_art.join(folder) };
+                candidates.push(base.join(format!("{title_id}.{ext}")));
+                if !folder.is_empty() {
+                    candidates.push(base.join(format!("{compact}.{ext}")));
+                }
+            }
+        }
+    }
     candidates.into_iter().find(|p| p.is_file())
 }
 
@@ -244,10 +257,20 @@ impl Library {
     }
 
     pub fn load() -> Self {
-        std::fs::read_to_string(Self::file())
+        let mut lib: Self = std::fs::read_to_string(Self::file())
             .ok()
             .and_then(|t| serde_json::from_str(&t).ok())
-            .unwrap_or_default()
+            .unwrap_or_default();
+        for game in &mut lib.games {
+            if game.cover_path.as_ref().map(|c| !c.is_file()).unwrap_or(true) {
+                if let Some(art) = game.path.parent().and_then(|dir| {
+                    find_cover(dir, &game.title_id, &game.title)
+                }) {
+                    game.cover_path = Some(art);
+                }
+            }
+        }
+        lib
     }
 
     pub fn save(&self) -> Result<(), String> {

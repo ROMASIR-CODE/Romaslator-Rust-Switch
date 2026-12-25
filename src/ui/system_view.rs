@@ -135,6 +135,33 @@ impl RomaslatorApp {
                 }
 
                 ui.separator();
+                self.section_title(ui, "Núcleo de emulación nativo");
+                let detected = crate::core_bridge::find_core(self.cfg.core_executable.as_deref());
+                ui.label(egui::RichText::new(format!(
+                    "Núcleo detectado: {}",
+                    detected.as_ref().map(|p| p.display().to_string()).unwrap_or_else(|| "ninguno".into())
+                )).small());
+                ui.label(egui::RichText::new(
+                    "Romaslator lanza el núcleo real con -c <ini> -g <juego>; también se detecta ROMASLATOR_CORE o eden-cli.exe junto al ejecutable y en C:\\Games\\Switch."
+                ).small().color(p.muted_text.color()));
+                ui.horizontal_wrapped(|ui| {
+                    ui.label(format!("Ruta configurada: {}", self.cfg.core_executable.as_ref().map(|p| p.display().to_string()).unwrap_or_else(|| "automática".into())));
+                    if ui.small_button("Elegir núcleo…").clicked() {
+                        if let Some(file) = rfd::FileDialog::new()
+                            .add_filter("Núcleo", &["exe"])
+                            .pick_file()
+                        {
+                            self.cfg.core_executable = Some(file);
+                            dirty = true;
+                        }
+                    }
+                    if self.cfg.core_executable.is_some() && ui.small_button("Automática").clicked() {
+                        self.cfg.core_executable = None;
+                        dirty = true;
+                    }
+                });
+                ui.separator();
+
                 self.section_title(ui, "Firmware y claves");
                 let fw = inspect_firmware(&self.cfg);
                 ui.label(format!("Firmware: {} {} · prod.keys: {} · title.keys: {} · console.keys: {}",

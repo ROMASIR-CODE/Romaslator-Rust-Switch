@@ -304,6 +304,21 @@ impl RomaslatorApp {
             game.playtime_minutes
         ));
 
+        if let Some(banner) = banner_texture(ui.ctx(), &mut self.cover_cache, &game.title_id) {
+            let size = banner.resolution_vec2();
+            let max_h = 150.0;
+            let scale = (ui.available_width() / size.x).min(max_h / size.y);
+            let target = egui::vec2(size.x * scale, size.y * scale);
+            let (rect, _) = ui.allocate_exact_size(target, egui::Sense::hover());
+            ui.painter().image(
+                banner.id(),
+                rect,
+                egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)),
+                egui::Color32::WHITE,
+            );
+            ui.add_space(4.0);
+        }
+
         ui.columns(2, |cols| {
             let left = &mut cols[0];
             self.section_title(left, "Add-ons del juego (actualizaciones / DLC / parches)");
@@ -386,6 +401,42 @@ fn cover_texture(
     let (w, h) = img.dimensions();
     let tex = ctx.load_texture(
         format!("cover_{}", game.title_id),
+        egui::ColorImage::from_rgba_unmultiplied([w as usize, h as usize], img.as_raw()),
+        egui::TextureOptions::LINEAR,
+    );
+    cache.insert(key, tex.clone());
+    Some(tex)
+}
+
+/// Load the wide banner cached by Lichii for a title that is loaded there.
+fn banner_texture(
+    ctx: &egui::Context,
+    cache: &mut HashMap<String, egui::TextureHandle>,
+    title_id: &str,
+) -> Option<egui::TextureHandle> {
+    let key = format!("banner:{title_id}");
+    if let Some(tex) = cache.get(&key) {
+        return Some(tex.clone());
+    }
+    let mut paths = Vec::new();
+    if let Some(lichii) = crate::core_bridge::lichii_profile_dir() {
+        let art = lichii.join("artwork");
+        for ext in ["jpg", "png"] {
+            paths.push(art.join("banner").join(format!("{title_id}.{ext}")));
+            paths.push(art.join("hero").join(format!("{title_id}.{ext}")));
+        }
+    }
+    let local = crate::config::config_dir().join("artwork");
+    for ext in ["jpg", "png"] {
+        paths.push(local.join("banner").join(format!("{title_id}.{ext}")));
+        paths.push(local.join("hero").join(format!("{title_id}.{ext}")));
+    }
+    let path = paths.into_iter().find(|p| p.is_file())?;
+    let bytes = std::fs::read(path).ok()?;
+    let img = image::load_from_memory(&bytes).ok()?.to_rgba8();
+    let (w, h) = img.dimensions();
+    let tex = ctx.load_texture(
+        format!("banner_{title_id}"),
         egui::ColorImage::from_rgba_unmultiplied([w as usize, h as usize], img.as_raw()),
         egui::TextureOptions::LINEAR,
     );

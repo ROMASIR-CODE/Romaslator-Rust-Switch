@@ -7,6 +7,7 @@ use crate::library::GameEntry;
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
+use std::process::Child;
 use std::time::Instant;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -300,6 +301,9 @@ pub struct EmulationSession {
     pub logs: Vec<LogLine>,
     pub saves: Vec<SaveSlot>,
     pub external_pid: Option<u32>,
+    pub core_path: Option<PathBuf>,
+    pub core_config_path: Option<PathBuf>,
+    core_child: Option<Child>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -337,12 +341,21 @@ pub fn lichii_save_dir(title_id: &str) -> Option<PathBuf> {
 }
 
 impl EmulationSession {
-    pub fn start(game: GameEntry, cfg: &AppConfig, mod_paths: Vec<PathBuf>) -> Self {
-        let settings = CoreSettings::from_config(&game, cfg, mod_paths);
+    pub fn start(game: GameEntry, cfg: &AppConfig, mod_paths: Vec<PathBuf>, cli: &CliArgs) -> Self {
+        let mut settings = CoreSettings::from_config(&game, cfg, mod_paths);
+        if cli.single_core {
+            settings.cpu_thread_count = 1;
+        }
+        if cli.null_render {
+            settings.renderer_backend = "Null".into();
+        }
+        if let Some(port) = cli.debug_port {
+            settings.debug_port = Some(port);
+        }
         let mut logs = Vec::new();
         logs.push(LogLine::info(format!(
-            "Sesión iniciada: {} [{}] · {}",
-            game.title, game.title_id, settings.console_mode.label()
+            "Sesión iniciada: {} [{}] · {} · backend {}",
+            game.title, game.title_id, settings.console_mode.label(), settings.renderer_backend
         )));
         logs.push(LogLine::info(format!(
             "Frame-skip global: {} (objetivo {} FPS, máx. {} saltos)",
@@ -352,33 +365,46 @@ impl EmulationSession {
         )));
         let _ = settings.write_descriptor(&cfg.paths.cache_dir);
 
-        // Attach an external native core if one is installed beside the executable.
+        let mut state = SessionState::Running;
         let mut external_pid = None;
-        if let Ok(exe) = std::env::current_exe() {
-            let core = exe.with_file_name("romaslator-core.exe");
-            if core.is_file() {
-                match std::process::Command::new(&core)
-                    .arg(&settings.game_path)
-                    .arg("--descriptor")
-                    .arg(cfg.paths.cache_dir.join(format!("launch_{}.json", settings.title_id)))
-                    .spawn()
-                {
+        let mut core_path = None;
+        let mut core_config_path = None;
+        let mut core_child = None;
+
+        match crate::core_bridge::find_core(cfg.core_executable.as_deref()) {
+            Some(core) => match crate::core_bridge::write_core_config(&settings) {
+                Ok(ini) => match crate::core_bridge::launch_core(&core, &settings, &ini, cli) {
                     Ok(child) => {
                         external_pid = Some(child.id());
-                        logs.push(LogLine::info(format!("Núcleo externo iniciado (PID {})", child.id())));
+                        logs.push(LogLine::info(format!(
+                            "Núcleo nativo iniciado: {} (PID {}) · config {}",
+                            core.display(), child.id(), ini.display()
+                        )));
+                        core_path = Some(core);
+                        core_config_path = Some(ini);
+                        core_child = Some(child);
                     }
-                    Err(e) => logs.push(LogLine::error(format!("No se pudo iniciar núcleo externo: {e}"))),
+                    Err(e) => {
+                        state = SessionState::Error;
+                        logs.push(LogLine::error(e));
+                    }
+                },
+                Err(e) => {
+                    state = SessionState::Error;
+                    logs.push(LogLine::error(format!("No se pudo generar la configuración del núcleo: {e}")));
                 }
-            } else {
-                logs.push(LogLine::warn(
-                    "Núcleo de CPU/GPU nativo no adjunto: ejecutando arnés de ritmo y perfilado de Romaslator",
+            },
+            None => {
+                state = SessionState::Error;
+                logs.push(LogLine::error(
+                    "Núcleo de emulación no encontrado. Indica la ruta en Sistema y controles o define ROMASLATOR_CORE.",
                 ));
             }
         }
 
         Self {
             game,
-            state: SessionState::Running,
+            state,
             settings,
             frame_skip: AdaptiveFrameSkip::new(),
             started: Instant::now(),
@@ -389,6 +415,27 @@ impl EmulationSession {
             logs,
             saves: Vec::new(),
             external_pid,
+            core_path,
+            core_config_path,
+            core_child,
+        }
+    }
+
+    /// Detect when the native core process exits on its own (window closed, crash,
+    /// or game finished) and update the session state accordingly.
+    pub fn poll_core(&mut self) {
+        let Some(child) = self.core_child.as_mut() else { return };
+        if let Ok(Some(status)) = child.try_wait() {
+            self.core_child = None;
+            self.state = if status.success() {
+                SessionState::Stopped
+            } else {
+                SessionState::Error
+            };
+            self.log(LogLine::info(format!(
+                "Núcleo terminado (código {:?})",
+                status.code()
+            )));
         }
     }
 
@@ -430,11 +477,15 @@ impl EmulationSession {
 
     pub fn stop(&mut self) {
         self.state = SessionState::Stopped;
+        if let Some(mut child) = self.core_child.take() {
+            let _ = child.kill();
+            let _ = child.wait();
+        }
         if let Some(pid) = self.external_pid.take() {
             #[cfg(windows)]
             {
                 let _ = std::process::Command::new("taskkill")
-                    .args(["/PID", &pid.to_string(), "/F"])
+                    .args(["/PID", &pid.to_string(), "/F", "/T"])
                     .output();
             }
             #[cfg(not(windows))]

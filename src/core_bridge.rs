@@ -1,0 +1,394 @@
+//! Bridge to the native Switch 1 / Switch 2 emulation core (Lichii `eden-cli.exe`).
+//!
+//! Romaslator owns the library, UI, themes, wallpapers, Mod Store, profile import
+//! and adaptive frame-skip telemetry. Guest CPU/GPU execution is delegated to a
+//! real core process launched with `-c <generated ini> -g <game>`, where the INI
+//! merges Lichii's global profile, Romaslator's settings and per-title overrides.
+
+use crate::config::config_dir;
+use crate::emulation::{CliArgs, CoreSettings};
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command};
+
+/// Locate a usable native core, preferring explicit configuration over discovery.
+pub fn find_core(core_executable: Option<&Path>) -> Option<PathBuf> {
+    let mut candidates: Vec<PathBuf> = Vec::new();
+    if let Some(p) = core_executable {
+        candidates.push(p.to_path_buf());
+    }
+    if let Some(p) = std::env::var_os("ROMASLATOR_CORE") {
+        candidates.push(PathBuf::from(p));
+    }
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(dir) = exe.parent() {
+            for name in ["eden-cli.exe", "romaslator-core.exe", "lichii.exe"] {
+                candidates.push(dir.join(name));
+            }
+        }
+    }
+    if let Some(home) = dirs::home_dir() {
+        candidates.push(home.join("Games/Switch/eden-cli.exe"));
+    }
+    candidates.push(PathBuf::from(r"C:\Games\Switch\eden-cli.exe"));
+    candidates.push(PathBuf::from(r"C:\Games\Switch\lichii.exe"));
+    if let Some(pf) = std::env::var_os("ProgramFiles") {
+        let pf = PathBuf::from(pf);
+        candidates.push(pf.join("Lichii/eden-cli.exe"));
+        candidates.push(pf.join("Eden/eden-cli.exe"));
+    }
+    if let Some(local) = std::env::var_os("LOCALAPPDATA") {
+        let local = PathBuf::from(local);
+        candidates.push(local.join("Programs/Lichii/eden-cli.exe"));
+        candidates.push(local.join("Programs/Eden/eden-cli.exe"));
+    }
+    candidates.into_iter().find(|p| p.is_file())
+}
+
+pub fn lichii_profile_dir() -> Option<PathBuf> {
+    dirs::config_dir().map(|d| d.join("lichii"))
+}
+
+fn read_ini_lines(path: &Path) -> Option<Vec<String>> {
+    std::fs::read_to_string(path).ok().map(|text| {
+        text.lines()
+            .map(|l| l.trim_end_matches('\r').to_owned())
+            .collect()
+    })
+}
+
+/// Start from Lichii's full `sdl2-config.ini` and overlay every effective key in
+/// `qt-config.ini` so all GUI-configured settings carry into the native core.
+fn base_config_lines() -> Vec<String> {
+    let mut paths: Vec<PathBuf> = Vec::new();
+    if let Some(l) = lichii_profile_dir() {
+        paths.push(l.join("config/sdl2-config.ini"));
+    }
+    paths.push(config_dir().join("config/sdl2-config.ini"));
+    paths.push(config_dir().join("sdl2-config.ini"));
+    let mut lines = paths.iter().find_map(|p| read_ini_lines(p)).unwrap_or_default();
+
+    let mut qt_paths: Vec<PathBuf> = Vec::new();
+    if let Some(l) = lichii_profile_dir() {
+        qt_paths.push(l.join("config/qt-config.ini"));
+    }
+    qt_paths.push(config_dir().join("config/qt-config.ini"));
+    if let Some(qt) = qt_paths.iter().find_map(|p| read_ini_lines(p)) {
+        let mut section = String::new();
+        for raw in &qt {
+            let line = raw.trim();
+            if line.starts_with('[') && line.ends_with(']') {
+                section = line[1..line.len() - 1].to_owned();
+                continue;
+            }
+            if section.eq_ignore_ascii_case("UI") || !line.contains('=') {
+                continue;
+            }
+            if line.contains("\\default=") || line.contains("\\use_global=") {
+                continue;
+            }
+            if let Some((k, v)) = line.split_once('=') {
+                let key = k.trim();
+                if !key.is_empty() && !key.contains('\\') {
+                    set_ini_value(&mut lines, &section, key, v.trim());
+                }
+            }
+        }
+    }
+    lines
+}
+
+/// Set `key=value` inside `section`, forcing `key\default=false` so the core
+/// honours the value even when the paired default flag was true.
+pub fn set_ini_value(lines: &mut Vec<String>, section: &str, key: &str, value: &str) {
+    let header = format!("[{section}]");
+    let Some(start) = lines.iter().position(|l| l.trim() == header) else {
+        lines.push(String::new());
+        lines.push(header);
+        lines.push(format!("{key}={value}"));
+        return;
+    };
+    let end = lines[start + 1..]
+        .iter()
+        .position(|l| l.trim_start().starts_with('['))
+        .map(|i| start + 1 + i)
+        .unwrap_or(lines.len());
+    let prefix = format!("{key}=");
+    let default_prefix = format!("{key}\\default=");
+    let mut found = false;
+    let mut default_pos = None;
+    for i in start + 1..end {
+        let line = lines[i].trim();
+        if line.starts_with(&prefix) {
+            lines[i] = format!("{key}={value}");
+            found = true;
+        } else if line.starts_with(&default_prefix) {
+            default_pos = Some(i);
+        }
+    }
+    if found {
+        if let Some(i) = default_pos {
+            lines[i] = format!("{key}\\default=false");
+        }
+    } else if let Some(i) = default_pos {
+        lines[i] = format!("{key}\\default=false");
+        lines.insert(i + 1, format!("{key}={value}"));
+    } else {
+        lines.insert(end, format!("{key}={value}"));
+    }
+}
+
+fn find_ini_value(text: &str, section: &str, key: &str) -> Option<String> {
+    let header = format!("[{section}]");
+    let mut inside = false;
+    let prefix = format!("{key}=");
+    for raw in text.lines() {
+        let line = raw.trim();
+        if line.starts_with('[') && line.ends_with(']') {
+            inside = line.eq_ignore_ascii_case(&header);
+            continue;
+        }
+        if inside {
+            if let Some(rest) = line.strip_prefix(&prefix) {
+                return Some(rest.to_owned());
+            }
+        }
+    }
+    None
+}
+
+/// Merge Lichii's `config\custom\<TITLE_ID>.ini` non-global overrides on top.
+fn apply_title_overrides(lines: &mut Vec<String>, title_id: &str) -> usize {
+    let Some(profile) = lichii_profile_dir() else { return 0 };
+    let custom = profile.join("config/custom").join(format!("{title_id}.ini"));
+    let Ok(text) = std::fs::read_to_string(custom) else { return 0 };
+    let mut section = String::new();
+    let mut overrides: Vec<(String, String)> = Vec::new();
+    for raw in text.lines() {
+        let line = raw.trim();
+        if line.starts_with('[') && line.ends_with(']') {
+            section = line[1..line.len() - 1].to_owned();
+            continue;
+        }
+        if let Some((k, v)) = line.split_once('=') {
+            if let Some(key) = k.strip_suffix("\\use_global") {
+                if v.trim().eq_ignore_ascii_case("false") {
+                    overrides.push((section.clone(), key.to_owned()));
+                }
+            }
+        }
+    }
+    let mut applied = 0;
+    for (sec, key) in overrides {
+        if sec.eq_ignore_ascii_case("UI") {
+            continue;
+        }
+        if let Some(val) = find_ini_value(&text, &sec, &key) {
+            set_ini_value(lines, &sec, &key, &val);
+            applied += 1;
+        }
+    }
+    applied
+}
+
+fn map_language(lang: &str) -> u32 {
+    match lang.to_lowercase().as_str() {
+        "español" | "espanol" | "spanish" => 1,
+        "français" | "frances" | "french" => 2,
+        "deutsch" | "german" => 3,
+        "italiano" | "italian" => 4,
+        "português" | "portugues" | "portuguese" => 5,
+        "日本語" | "japanese" => 0,
+        _ => 0,
+    }
+}
+
+fn map_region(region: &str) -> u32 {
+    match region.to_lowercase().as_str() {
+        "usa" | "américa" | "america" | "norteamérica" | "north america" => 0,
+        "japón" | "japon" | "japan" => 2,
+        _ => 1,
+    }
+}
+
+fn backend_id(name: &str) -> u32 {
+    match name.to_lowercase().as_str() {
+        "opengl" => 0,
+        "d3d12" | "direct3d12" => 2,
+        "null" => 3,
+        _ => 1, // Vulkan
+    }
+}
+
+fn aa_id(name: &str) -> Option<u32> {
+    match name.to_lowercase().as_str() {
+        "auto" => None,
+        "no aa" | "off" => Some(0),
+        "fxaa" => Some(1),
+        "smaa" => Some(2),
+        _ => None,
+    }
+}
+
+fn forward_slashes(p: &Path) -> String {
+    p.to_string_lossy().replace('\\', "/")
+}
+
+/// Generate the core INI that merges Lichii's profile, Romaslator's global
+/// settings and the title's custom overrides into one launch configuration.
+pub fn write_core_config(settings: &CoreSettings) -> Result<PathBuf, String> {
+    let mut lines = base_config_lines();
+
+    // --- Renderer ---
+    set_ini_value(&mut lines, "Renderer", "backend", &backend_id(&settings.renderer_backend).to_string());
+    set_ini_value(&mut lines, "Renderer", "fps_limit", &settings.fps_limit.to_string());
+    set_ini_value(&mut lines, "Renderer", "use_vsync", if settings.vsync { "0" } else { "2" });
+    set_ini_value(&mut lines, "Renderer", "frame_gen", &(settings.frame_generation > 1).to_string());
+    set_ini_value(&mut lines, "Renderer", "frame_gen_multiplier", &settings.frame_generation.max(1).to_string());
+    set_ini_value(&mut lines, "Renderer", "hdr_mode", &u32::from(settings.hdr).to_string());
+    set_ini_value(&mut lines, "Renderer", "hdr_swapchain", &u32::from(settings.hdr).to_string());
+    set_ini_value(&mut lines, "Renderer", "use_asynchronous_shaders", &settings.async_shader_compilation.to_string());
+    set_ini_value(&mut lines, "Renderer", "use_disk_shader_cache", &settings.shader_cache.to_string());
+    set_ini_value(&mut lines, "Renderer", "use_vulkan_driver_pipeline_cache", &settings.pipeline_cache.to_string());
+    set_ini_value(&mut lines, "Renderer", "pin_gpu_threads", &settings.gpu_thread_split.to_string());
+    set_ini_value(&mut lines, "Renderer", "max_anisotropy", &settings.anisotropic_filtering.to_string());
+    set_ini_value(&mut lines, "Renderer", "async_presentation", "true");
+    set_ini_value(&mut lines, "Renderer", "use_asynchronous_gpu_emulation", "true");
+    set_ini_value(&mut lines, "Renderer", "nx2_frame_rate_limit", &settings.fps_limit.clamp(30, 144).to_string());
+    if let Some(aa) = aa_id(&settings.anti_aliasing) {
+        set_ini_value(&mut lines, "Renderer", "anti_aliasing", &aa.to_string());
+    }
+    // Internal resolution scale: Lichii uses an integer preset index. Keep the
+    // profile's `resolution_setup` for 1x/Auto and map the common ratios.
+    match settings.resolution_scale {
+        x if (x - 0.5).abs() < 0.01 => set_ini_value(&mut lines, "Renderer", "resolution_setup", "0"),
+        x if (x - 0.75).abs() < 0.01 => set_ini_value(&mut lines, "Renderer", "resolution_setup", "1"),
+        x if (x - 1.0).abs() < 0.01 => {}
+        x if (x - 1.5).abs() < 0.01 => set_ini_value(&mut lines, "Renderer", "resolution_setup", "4"),
+        x if (x - 2.0).abs() < 0.01 => set_ini_value(&mut lines, "Renderer", "resolution_setup", "5"),
+        x if (x - 3.0).abs() < 0.01 => set_ini_value(&mut lines, "Renderer", "resolution_setup", "6"),
+        x if (x - 4.0).abs() < 0.01 => set_ini_value(&mut lines, "Renderer", "resolution_setup", "7"),
+        _ => {}
+    }
+
+    // --- Core / CPU ---
+    set_ini_value(&mut lines, "Core", "use_multi_core", &(settings.cpu_thread_count > 1).to_string());
+    set_ini_value(&mut lines, "Core", "memory_layout_mode", "0");
+    set_ini_value(&mut lines, "Core", "use_speed_limit", "true");
+    set_ini_value(&mut lines, "Core", "speed_limit", "100");
+    set_ini_value(&mut lines, "Cpu", "cpu_backend", "0");
+    set_ini_value(&mut lines, "Cpu", "cpu_accuracy", "0");
+    set_ini_value(&mut lines, "Cpu", "cpuopt_fastmem", &settings.fastmem.to_string());
+    set_ini_value(&mut lines, "Cpu", "cpuopt_unsafe_host_mmu", &settings.fastmem.to_string());
+    set_ini_value(&mut lines, "Cpu", "cpuopt_unsafe_fastmem_check", &settings.fastmem.to_string());
+    set_ini_value(&mut lines, "Cpu", "cpuopt_fastmem_exclusives", &settings.fastmem.to_string());
+
+    // --- Audio ---
+    let volume = (settings.audio_volume * 100.0).clamp(0.0, 100.0) as u32;
+    set_ini_value(&mut lines, "Audio", "volume", &volume.to_string());
+    set_ini_value(&mut lines, "Audio", "audio_muted", &(volume == 0).to_string());
+
+    // --- System ---
+    set_ini_value(&mut lines, "System", "device_name", "Romaslator");
+    set_ini_value(&mut lines, "System", "use_docked_mode", &u32::from(settings.docked_mode).to_string());
+    set_ini_value(&mut lines, "System", "language_index", &map_language(&settings.language).to_string());
+    set_ini_value(&mut lines, "System", "region_index", &map_region(&settings.region).to_string());
+    set_ini_value(&mut lines, "System", "current_user", "0");
+
+    // Reuse Lichii's NAND/load/dump folders when present so saves and installed
+    // DLC are shared with the profile killywilly already has.
+    let profile = lichii_profile_dir();
+    let shared = |name: &str, fallback: PathBuf| -> String {
+        let path = profile
+            .as_ref()
+            .map(|p| p.join(name))
+            .filter(|p| p.is_dir())
+            .unwrap_or(fallback);
+        forward_slashes(&path)
+    };
+    set_ini_value(&mut lines, "Data%20Storage", "nand_directory", &shared("nand", settings.cache_dir.join("nand")));
+    set_ini_value(&mut lines, "Data%20Storage", "sdmc_directory", &forward_slashes(&settings.sd_card_dir));
+    set_ini_value(&mut lines, "Data%20Storage", "load_directory", &shared("load", settings.cache_dir.join("load")));
+    set_ini_value(&mut lines, "Data%20Storage", "dump_directory", &shared("dump", settings.cache_dir.join("dump")));
+    set_ini_value(&mut lines, "Data%20Storage", "tas_directory", &shared("tas", settings.cache_dir.join("tas")));
+    set_ini_value(&mut lines, "Data%20Storage", "save_directory", &forward_slashes(&settings.saves_dir));
+    set_ini_value(&mut lines, "Data%20Storage", "use_virtual_sd", "true");
+    set_ini_value(&mut lines, "Data%20Storage", "ext_content_from_game_dirs", "true");
+
+    let overrides = apply_title_overrides(&mut lines, &settings.title_id);
+    if let Some(port) = settings.debug_port {
+        set_ini_value(&mut lines, "Debugging", "use_gdbstub", "true");
+        set_ini_value(&mut lines, "Debugging", "gdbstub_port", &port.to_string());
+    }
+
+    // Metadata echo for diagnostics without affecting core behaviour.
+    set_ini_value(&mut lines, "Romaslator", "title_id", &settings.title_id);
+    set_ini_value(&mut lines, "Romaslator", "renderer_backend", &settings.renderer_backend);
+    set_ini_value(&mut lines, "Romaslator", "console_mode", settings.console_mode.label());
+    set_ini_value(&mut lines, "Romaslator", "upscaler", settings.upscaler.label());
+    set_ini_value(&mut lines, "Romaslator", "frame_skip", settings.frameskip_mode.label());
+    set_ini_value(&mut lines, "Romaslator", "lichii_overrides", &overrides.to_string());
+
+    std::fs::create_dir_all(&settings.cache_dir).map_err(|e| e.to_string())?;
+    let path = settings.cache_dir.join("romaslator-core.ini");
+    std::fs::write(&path, lines.join("\r\n") + "\r\n").map_err(|e| e.to_string())?;
+    Ok(path)
+}
+
+/// Spawn the native core with the game and the generated configuration.
+pub fn launch_core(
+    core: &Path,
+    settings: &CoreSettings,
+    ini: &Path,
+    cli: &CliArgs,
+) -> Result<Child, String> {
+    let mut cmd = Command::new(core);
+    cmd.arg("-c").arg(ini).arg("-g").arg(&settings.game_path);
+    if cli.fullscreen {
+        cmd.arg("-f");
+    }
+    if cli.user_index > 0 {
+        cmd.arg("-u").arg(cli.user_index.to_string());
+    }
+    if let Some(port) = cli.debug_port {
+        cmd.arg("-d").arg(port.to_string());
+    }
+    cmd.spawn()
+        .map_err(|e| format!("No se pudo lanzar {}: {e}", core.display()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ini_value_replaces_and_clears_default() {
+        let mut lines = vec![
+            "[Renderer]".into(),
+            "backend\\default=true".into(),
+            "backend=0".into(),
+            "[Core]".into(),
+            "use_multi_core=true".into(),
+        ];
+        set_ini_value(&mut lines, "Renderer", "backend", "1");
+        assert_eq!(lines[1], "backend\\default=false");
+        assert_eq!(lines[2], "backend=1");
+        set_ini_value(&mut lines, "Core", "use_multi_core", "false");
+        assert!(lines.contains(&"use_multi_core=false".to_owned()));
+    }
+
+    #[test]
+    fn ini_value_inserts_missing_section() {
+        let mut lines = vec!["[Renderer]".into(), "backend=1".into()];
+        set_ini_value(&mut lines, "Romaslator", "title_id", "0400A3A01EE4C000");
+        assert!(lines.contains(&"[Romaslator]".to_owned()));
+        assert!(lines.contains(&"title_id=0400A3A01EE4C000".to_owned()));
+    }
+
+    #[test]
+    fn backend_and_locale_mapping() {
+        assert_eq!(backend_id("Vulkan"), 1);
+        assert_eq!(backend_id("OpenGL"), 0);
+        assert_eq!(map_language("Español"), 1);
+        assert_eq!(map_region("Europe"), 1);
+    }
+}

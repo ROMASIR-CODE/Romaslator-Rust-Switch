@@ -11,7 +11,7 @@ pub mod mod_store_view;
 pub mod system_view;
 
 use crate::config::AppConfig;
-use crate::emulation::{CompatibilityStatus, EmulationSession, LogLine, SessionState};
+use crate::emulation::{CliArgs, CompatibilityStatus, EmulationSession, LogLine, SessionState};
 use crate::import::{DetectedProfile, ImportMode, ImportState};
 use crate::library::Library;
 use crate::mod_store::ModStore;
@@ -115,6 +115,7 @@ pub struct RomaslatorApp {
     pub show_statusbar: bool,
     pub active_root: Option<std::path::PathBuf>,
     pub cover_cache: HashMap<String, egui::TextureHandle>,
+    pub cli_args: CliArgs,
 }
 
 impl RomaslatorApp {
@@ -176,6 +177,7 @@ impl RomaslatorApp {
             show_statusbar: true,
             active_root: None,
             cover_cache: HashMap::new(),
+            cli_args: CliArgs::parse(),
         };
         app.push_log(LogLine::info("Romaslator inicializado"));
         if let Some(rec) = adopted {
@@ -267,7 +269,7 @@ impl RomaslatorApp {
         };
         let Some(game) = self.library.games.get(idx).cloned() else { return };
         let mods = self.mod_store.effective_paths(&game.title_id);
-        let mut session = EmulationSession::start(game, &self.cfg, mods);
+        let mut session = EmulationSession::start(game, &self.cfg, mods, &self.cli_args);
         if self.cfg.system.auto_load_saves {
             let _ = session.load_state(0, &self.cfg);
         }
@@ -391,6 +393,7 @@ impl eframe::App for RomaslatorApp {
         // Tick the session's generic frame-skip engine with real frame timing.
         let raw_dt_ms = dt * 1000.0;
         if let Some(session) = self.session.as_mut() {
+            session.poll_core();
             if session.state == crate::emulation::SessionState::Running {
                 session.tick(raw_dt_ms);
                 ctx.request_repaint_after(Duration::from_millis(16));
