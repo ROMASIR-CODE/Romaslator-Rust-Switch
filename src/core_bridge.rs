@@ -3,14 +3,42 @@
 //! Romaslator owns the library, UI, themes, wallpapers, Mod Store, profile import,
 //! full option catalogue, Amiibo vault and adaptive frame-skip telemetry. Guest
 //! CPU/GPU execution is delegated to a core process launched with
-//! `-c <generated ini> -g <game> -f`, where the INI merges the imported global
+//! `-c <generated ini> -g <game>`, where the INI merges the imported global
 //! profile, Romaslator's settings, the full option catalogue and per-title
 //! overrides.
 
-use crate::config::config_dir;
+use crate::config::{config_dir, SystemConfig};
 use crate::emulation::{CliArgs, CoreSettings};
+#[cfg(windows)]
+use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+#[cfg(windows)]
+use std::sync::{mpsc, Mutex, OnceLock};
+
+/// Last FPS value observed in the core's own window caption before retitling.
+pub static LAST_CORE_FPS: AtomicU32 = AtomicU32::new(0);
+
+#[cfg(windows)]
+static GAME_FULLSCREEN: AtomicBool = AtomicBool::new(false);
+static MAXIMIZE_PENDING: AtomicBool = AtomicBool::new(false);
+
+#[cfg(windows)]
+static SAVED_WINDOW: Mutex<Option<([i32; 4], i32, i32)>> = Mutex::new(None);
+
+#[cfg(windows)]
+static HOOK_TX: OnceLock<Mutex<Option<mpsc::Sender<Hotkey>>>> = OnceLock::new();
+
+/// Global hotkeys captured while a game session owns the keyboard.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Hotkey {
+    Fullscreen,
+    Bar,
+    Mute,
+    VolumeUp,
+    VolumeDown,
+}
 
 /// Locate a usable native core, preferring explicit configuration over discovery.
 pub fn find_core(core_executable: Option<&Path>) -> Option<PathBuf> {
@@ -234,6 +262,24 @@ fn forward_slashes(p: &Path) -> String {
     p.to_string_lossy().replace('\\', "/")
 }
 
+/// Apply Romaslator's owned audio keys after all profile/option/override merges,
+/// so nothing can silently force the Null sink or mute the game.
+pub fn apply_audio_settings(lines: &mut Vec<String>, audio: &SystemConfig) {
+    let volume = (audio.audio_volume * 100.0).round().clamp(0.0, 100.0) as u32;
+    let device = if audio.audio_device.trim().is_empty() {
+        "auto"
+    } else {
+        audio.audio_device.trim()
+    };
+    set_ini_value(lines, "Audio", "output_engine", &audio.audio_engine_id().to_string());
+    set_ini_value(lines, "Audio", "output_device", device);
+    set_ini_value(lines, "Audio", "input_device", "auto");
+    set_ini_value(lines, "Audio", "volume", &volume.to_string());
+    set_ini_value(lines, "Audio", "audio_muted", &audio.effective_audio_muted().to_string());
+    set_ini_value(lines, "Audio", "muteWhenInBackground", &audio.mute_when_in_background.to_string());
+    set_ini_value(lines, "System", "sound_index", &audio.system_sound_index.to_string());
+}
+
 /// Generate the core INI that merges the imported profile, Romaslator's global
 /// settings, the full option catalogue and the title's custom overrides.
 pub fn write_core_config(settings: &CoreSettings) -> Result<PathBuf, String> {
@@ -282,11 +328,14 @@ pub fn write_core_config(settings: &CoreSettings) -> Result<PathBuf, String> {
     set_ini_value(&mut lines, "Cpu", "cpuopt_unsafe_host_mmu", &settings.fastmem.to_string());
     set_ini_value(&mut lines, "Cpu", "cpuopt_unsafe_fastmem_check", &settings.fastmem.to_string());
     set_ini_value(&mut lines, "Cpu", "cpuopt_fastmem_exclusives", &settings.fastmem.to_string());
-
-    // --- Audio ---
-    let volume = (settings.audio_volume * 100.0).clamp(0.0, 100.0) as u32;
-    set_ini_value(&mut lines, "Audio", "volume", &volume.to_string());
-    set_ini_value(&mut lines, "Audio", "audio_muted", &(volume == 0).to_string());
+    set_ini_value(&mut lines, "Cpu", "cpuopt_fast_dispatcher", "true");
+    set_ini_value(&mut lines, "Core", "sync_core_speed", "false");
+    set_ini_value(&mut lines, "Core", "fast_cpu_time", "0");
+    set_ini_value(&mut lines, "Core", "fast_gpu_time", "1");
+    // Skip synchronous shader precompilation at boot; async compilation and
+    // the on-disk caches warm up while the game is already running.
+    set_ini_value(&mut lines, "Renderer", "precache_shaders", "0");
+    set_ini_value(&mut lines, "Renderer", "build_all_cached_shaders", "false");
 
     // --- System ---
     set_ini_value(&mut lines, "System", "device_name", "Romaslator");
@@ -340,10 +389,15 @@ pub fn write_core_config(settings: &CoreSettings) -> Result<PathBuf, String> {
     }
 
     let overrides = apply_title_overrides(&mut lines, &settings.title_id);
-    if settings.launch_fullscreen {
-        set_ini_value(&mut lines, "Renderer", "fullscreen_mode", "1");
-        set_ini_value(&mut lines, "UI", "fullscreen", "true");
-    }
+    // Romaslator owns window/fullscreen geometry through Win32 so F11 can leave
+    // fullscreen cleanly; the core's SDL3 fullscreen flag reasserts itself on
+    // WM_STYLECHANGED and fights external restore attempts.
+    set_ini_value(&mut lines, "Renderer", "fullscreen_mode", "0");
+    set_ini_value(&mut lines, "UI", "fullscreen", "false");
+
+    // Romaslator owns the final audio state: high-quality WASAPI/Cubeb output,
+    // real volume and system UI tones, never overridden by a profile or title.
+    apply_audio_settings(&mut lines, &settings.audio);
 
     if let Some(port) = settings.debug_port {
         set_ini_value(&mut lines, "Debugging", "use_gdbstub", "true");
@@ -362,6 +416,34 @@ pub fn write_core_config(settings: &CoreSettings) -> Result<PathBuf, String> {
     let path = settings.cache_dir.join("romaslator-core.ini");
     std::fs::write(&path, lines.join("\r\n") + "\r\n").map_err(|e| e.to_string())?;
     Ok(path)
+}
+
+/// Extract the live FPS number from a core caption such as `... | 58.4 FPS`.
+pub fn parse_caption_fps(caption: &str) -> Option<u32> {
+    let upper = caption.to_ascii_uppercase();
+    let idx = upper.find("FPS")?;
+    let prefix = caption[..idx].trim_end();
+    let mut digits = String::new();
+    let mut seen_sep = false;
+    for ch in prefix.chars().rev() {
+        if ch.is_ascii_digit() {
+            digits.push(ch);
+        } else if (ch == '.' || ch == ',') && !seen_sep {
+            seen_sep = true;
+            digits.push('.');
+        } else if digits.is_empty() {
+            continue;
+        } else {
+            break;
+        }
+    }
+    let text: String = digits.chars().rev().collect();
+    let text = text.trim_end_matches('.');
+    if text.is_empty() {
+        return None;
+    }
+    let fps = text.parse::<f32>().ok()?;
+    (fps.is_finite() && fps >= 0.0).then_some(fps as u32)
 }
 
 /// Rewrite the visible game window title so no third-party brand appears on screen.
@@ -386,6 +468,7 @@ pub fn retitle_core_window(pid: u32, title: &str) -> bool {
     struct State {
         pid: u32,
         wide: Vec<u16>,
+        expected: String,
         done: bool,
     }
 
@@ -402,7 +485,12 @@ pub fn retitle_core_window(pid: u32, title: &str) -> bool {
             return 1;
         }
         let existing = String::from_utf16_lossy(&buf[..len as usize]);
-        if existing == String::from_utf16_lossy(&state.wide) {
+        if let Some(fps) = parse_caption_fps(&existing) {
+            if fps > 0 && fps < 1000 {
+                LAST_CORE_FPS.store(fps, Ordering::Relaxed);
+            }
+        }
+        if existing == state.expected {
             state.done = true;
             return 0;
         }
@@ -415,6 +503,7 @@ pub fn retitle_core_window(pid: u32, title: &str) -> bool {
 
     let mut state = State {
         pid,
+        expected: title.to_owned(),
         wide: std::ffi::OsStr::new(title)
             .encode_wide()
             .chain(std::iter::once(0))
@@ -432,7 +521,426 @@ pub fn retitle_core_window(_pid: u32, _title: &str) -> bool {
     false
 }
 
-/// Spawn the native core with the game and the generated configuration.
+#[cfg(windows)]
+mod win {
+    use std::ffi::{c_int, c_void, c_uint};
+
+    pub type Hwnd = *mut c_void;
+    pub type HInstance = *mut c_void;
+    pub type HHook = *mut c_void;
+    pub type Wparam = usize;
+    pub type Lparam = isize;
+    pub type Lresult = isize;
+    pub type EnumProc = unsafe extern "system" fn(Hwnd, Lparam) -> c_int;
+    pub type HookProc = unsafe extern "system" fn(c_int, Wparam, Lparam) -> Lresult;
+
+    #[repr(C)]
+    #[derive(Clone, Copy, Default)]
+    pub struct Rect {
+        pub left: i32,
+        pub top: i32,
+        pub right: i32,
+        pub bottom: i32,
+    }
+
+    #[repr(C)]
+    #[derive(Clone, Copy)]
+    pub struct MonitorInfoW {
+        pub cb_size: c_uint,
+        pub rc_monitor: Rect,
+        pub rc_work: Rect,
+        pub flags: c_uint,
+    }
+
+    #[repr(C)]
+    #[derive(Clone, Copy, Default)]
+    pub struct Point {
+        pub x: i32,
+        pub y: i32,
+    }
+
+    #[repr(C)]
+    #[derive(Clone, Copy, Default)]
+    pub struct Msg {
+        pub hwnd: Hwnd,
+        pub message: c_uint,
+        pub w_param: Wparam,
+        pub l_param: Lparam,
+        pub time: c_uint,
+        pub pt: Point,
+        pub l_private: usize,
+    }
+
+    #[repr(C)]
+    #[derive(Clone, Copy, Default)]
+    pub struct KbdLlHookStruct {
+        pub vk_code: c_uint,
+        pub scan_code: c_uint,
+        pub flags: c_uint,
+        pub time: c_uint,
+        pub dw_extra_info: usize,
+    }
+
+    #[link(name = "user32")]
+    extern "system" {
+        pub fn EnumWindows(lpEnumFunc: Option<EnumProc>, lParam: Lparam) -> c_int;
+        pub fn GetWindowThreadProcessId(hWnd: Hwnd, lpdwProcessId: *mut u32) -> u32;
+        pub fn IsWindowVisible(hWnd: Hwnd) -> c_int;
+        pub fn IsZoomed(hWnd: Hwnd) -> c_int;
+        pub fn GetWindowTextW(hWnd: Hwnd, lpString: *mut u16, nMaxCount: c_int) -> c_int;
+        pub fn GetWindowRect(hWnd: Hwnd, lpRect: *mut Rect) -> c_int;
+        pub fn SetWindowPos(
+            hWnd: Hwnd,
+            hWndInsertAfter: Hwnd,
+            x: c_int,
+            y: c_int,
+            cx: c_int,
+            cy: c_int,
+            uFlags: c_uint,
+        ) -> c_int;
+        pub fn SetForegroundWindow(hWnd: Hwnd) -> c_int;
+        pub fn MonitorFromWindow(hWnd: Hwnd, dwFlags: c_uint) -> Hwnd;
+        pub fn GetMonitorInfoW(hMonitor: Hwnd, lpMonitorInfo: *mut MonitorInfoW) -> c_int;
+        pub fn GetSystemMetrics(nIndex: c_int) -> c_int;
+        pub fn SetWindowsHookExW(
+            idHook: c_int,
+            lpfn: Option<HookProc>,
+            hmod: HInstance,
+            dwThreadId: u32,
+        ) -> HHook;
+        pub fn CallNextHookEx(hhk: HHook, nCode: c_int, wParam: Wparam, lParam: Lparam) -> Lresult;
+        pub fn UnhookWindowsHookEx(hhk: HHook) -> c_int;
+        pub fn GetModuleHandleW(lpModuleName: *const u16) -> HInstance;
+        pub fn GetCurrentThreadId() -> u32;
+        pub fn GetMessageW(
+            lpMsg: *mut Msg,
+            hWnd: Hwnd,
+            wMsgFilterMin: c_uint,
+            wMsgFilterMax: c_uint,
+        ) -> c_int;
+        pub fn PostThreadMessageW(
+            idThread: u32,
+            msg: c_uint,
+            wParam: Wparam,
+            lParam: Lparam,
+        ) -> c_int;
+        pub fn GetAsyncKeyState(vKey: c_int) -> u16;
+        pub fn ShowWindow(hWnd: Hwnd, nCmdShow: c_int) -> c_int;
+    }
+}
+
+#[cfg(windows)]
+fn find_game_hwnd(pid: u32) -> Option<win::Hwnd> {
+    struct State {
+        pid: u32,
+        hwnd: Option<win::Hwnd>,
+    }
+    unsafe extern "system" fn callback(hwnd: win::Hwnd, lparam: win::Lparam) -> i32 {
+        let state = &mut *(lparam as *mut State);
+        let mut owner = 0u32;
+        win::GetWindowThreadProcessId(hwnd, &mut owner);
+        if owner != state.pid || win::IsWindowVisible(hwnd) == 0 {
+            return 1;
+        }
+        // GetWindowTextW with a zero-length buffer returns 0 for foreign windows.
+        let mut buf = [0u16; 512];
+        if win::GetWindowTextW(hwnd, buf.as_mut_ptr(), buf.len() as i32) > 0 {
+            state.hwnd = Some(hwnd);
+            return 0;
+        }
+        1
+    }
+    let mut state = State { pid, hwnd: None };
+    unsafe {
+        win::EnumWindows(Some(callback), &mut state as *mut State as win::Lparam);
+    }
+    state.hwnd
+}
+
+/// Caption currently displayed by the core's visible window (contains live FPS).
+#[cfg(windows)]
+pub fn core_window_caption(pid: u32) -> Option<String> {
+    let hwnd = find_game_hwnd(pid)?;
+    let mut buf = [0u16; 512];
+    let len = unsafe { win::GetWindowTextW(hwnd, buf.as_mut_ptr(), buf.len() as i32) };
+    if len == 0 { None } else { Some(String::from_utf16_lossy(&buf[..len as usize])) }
+}
+
+#[cfg(not(windows))]
+pub fn core_window_caption(_pid: u32) -> Option<String> {
+    None
+}
+
+/// Physical-pixel rectangle `[x, y, width, height]` of the game window.
+#[cfg(windows)]
+pub fn game_window_rect(pid: u32) -> Option<[f32; 4]> {
+    let hwnd = find_game_hwnd(pid)?;
+    let mut r = win::Rect::default();
+    if unsafe { win::GetWindowRect(hwnd, &mut r) } == 0 {
+        return None;
+    }
+    Some([
+        r.left as f32,
+        r.top as f32,
+        (r.right - r.left).max(1) as f32,
+        (r.bottom - r.top).max(1) as f32,
+    ])
+}
+
+#[cfg(not(windows))]
+pub fn game_window_rect(_pid: u32) -> Option<[f32; 4]> {
+    None
+}
+
+/// Record that the core was launched directly into fullscreen so the first F11
+/// drops it back to a normal window instead of re-applying the same fullscreen rect.
+#[cfg(windows)]
+pub fn mark_launched_fullscreen() {
+    GAME_FULLSCREEN.store(true, Ordering::Relaxed);
+    MAXIMIZE_PENDING.store(true, Ordering::Relaxed);
+    if let Ok(mut guard) = SAVED_WINDOW.lock() {
+        *guard = None;
+    }
+}
+
+#[cfg(not(windows))]
+pub fn mark_launched_fullscreen() {}
+
+/// Maximise the freshly spawned core window once it becomes visible.
+/// SDL3 can re-centre its window while the GPU swapchain comes up, so keep
+/// re-applying SW_MAXIMIZE until Windows reports the window as zoomed.
+#[cfg(windows)]
+pub fn ensure_game_maximized(pid: u32) -> Option<[f32; 4]> {
+    if !MAXIMIZE_PENDING.load(Ordering::Relaxed) {
+        return None;
+    }
+    let hwnd = find_game_hwnd(pid)?;
+    if unsafe { win::IsZoomed(hwnd) } != 0 {
+        MAXIMIZE_PENDING.store(false, Ordering::Relaxed);
+        return game_window_rect(pid);
+    }
+    unsafe {
+        win::ShowWindow(hwnd, 3); // SW_MAXIMIZE
+        win::SetForegroundWindow(hwnd);
+    }
+    game_window_rect(pid)
+}
+
+#[cfg(not(windows))]
+pub fn ensure_game_maximized(_pid: u32) -> Option<[f32; 4]> {
+    None
+}
+
+/// Switch the game window between monitor-filling maximise and a centred
+/// restored window, without altering its Win32 styles.
+/// Returns the new `[x, y, width, height]` in physical pixels for overlay sync.
+#[cfg(windows)]
+pub fn toggle_game_fullscreen(pid: u32) -> Option<[f32; 4]> {
+    const HWND_NOTOPMOST: win::Hwnd = (-2isize) as win::Hwnd;
+    const SWP_NOZORDER: u32 = 0x0004;
+    const SWP_SHOWWINDOW: u32 = 0x0040;
+    // Suppress WM_WINDOWPOSCHANGING: SDL3 otherwise snaps the window back to
+    // its configured client size on the next frame.
+    const SWP_NOSENDCHANGING: u32 = 0x0400;
+    const MONITOR_DEFAULTTONEAREST: u32 = 2;
+
+    let hwnd = find_game_hwnd(pid)?;
+    let mut rect = win::Rect::default();
+    unsafe { win::GetWindowRect(hwnd, &mut rect) };
+
+    if GAME_FULLSCREEN.load(Ordering::Relaxed) {
+        GAME_FULLSCREEN.store(false, Ordering::Relaxed);
+        MAXIMIZE_PENDING.store(false, Ordering::Relaxed);
+        let saved = SAVED_WINDOW.lock().ok().and_then(|mut g| g.take())
+            .filter(|([x, y, w, h], _, _)| *w > 200 && *h > 200 && *x > -10_000 && *y > -10_000);
+        let (x, y, w, h) = saved.map(|([x, y, w, h], _, _)| (x, y, w, h)).unwrap_or_else(|| {
+            let monitor = unsafe { win::MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST) };
+            let mut info = win::MonitorInfoW {
+                cb_size: std::mem::size_of::<win::MonitorInfoW>() as u32,
+                ..unsafe { std::mem::zeroed() }
+            };
+            let (mx, my, mw, mh) = if unsafe { win::GetMonitorInfoW(monitor, &mut info) } != 0 {
+                let m = info.rc_monitor;
+                (m.left, m.top, m.right - m.left, m.bottom - m.top)
+            } else {
+                (0, 0, unsafe { win::GetSystemMetrics(0) }, unsafe { win::GetSystemMetrics(1) })
+            };
+            let w = ((mw * 76) / 100).min(1600).max(640);
+            let h = ((mh * 76) / 100).min(900).max(360);
+            (mx + (mw - w) / 2, my + (mh - h) / 2, w, h)
+        });
+        unsafe {
+            win::ShowWindow(hwnd, 9); // SW_RESTORE
+            win::SetWindowPos(
+                hwnd,
+                HWND_NOTOPMOST,
+                x,
+                y,
+                w,
+                h,
+                SWP_NOZORDER | SWP_SHOWWINDOW | SWP_NOSENDCHANGING,
+            );
+            win::SetForegroundWindow(hwnd);
+        }
+        Some([x as f32, y as f32, w.max(1) as f32, h.max(1) as f32])
+    } else {
+        if let Ok(mut guard) = SAVED_WINDOW.lock() {
+            *guard = Some(([rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top], 0, 0));
+        }
+        unsafe {
+            win::ShowWindow(hwnd, 3); // SW_MAXIMIZE
+            win::SetForegroundWindow(hwnd);
+        }
+        GAME_FULLSCREEN.store(true, Ordering::Relaxed);
+        MAXIMIZE_PENDING.store(true, Ordering::Relaxed);
+        game_window_rect(pid)
+    }
+}
+
+#[cfg(not(windows))]
+pub fn toggle_game_fullscreen(_pid: u32) -> Option<[f32; 4]> {
+    None
+}
+
+#[cfg(windows)]
+pub fn reset_fullscreen_state() {
+    GAME_FULLSCREEN.store(false, Ordering::Relaxed);
+    MAXIMIZE_PENDING.store(false, Ordering::Relaxed);
+    if let Ok(mut guard) = SAVED_WINDOW.lock() {
+        *guard = None;
+    }
+}
+
+#[cfg(not(windows))]
+pub fn reset_fullscreen_state() {}
+
+/// Global low-level keyboard watcher delivering a signal on every F11 press,
+/// even when the game window holds keyboard focus.
+#[cfg(windows)]
+pub struct F11Watcher {
+    stop: std::sync::Arc<AtomicBool>,
+    thread_id: std::sync::Arc<AtomicU32>,
+    pub events: mpsc::Receiver<Hotkey>,
+    thread: Option<std::thread::JoinHandle<()>>,
+}
+
+#[cfg(windows)]
+impl F11Watcher {
+    pub fn install() -> Option<Self> {
+        const WH_KEYBOARD_LL: i32 = 13;
+        const HC_ACTION: i32 = 0;
+        const WM_KEYDOWN: usize = 0x0100;
+        const WM_SYSKEYDOWN: usize = 0x0104;
+        const VK_F11: u32 = 0x7A;
+        const VK_CONTROL: i32 = 0x11;
+        const VK_M: u32 = 0x4D;
+        const VK_OEM_MINUS: u32 = 0xBD;
+        const VK_OEM_PLUS: u32 = 0xBB;
+        const VK_SUBTRACT: u32 = 0x6D;
+        const VK_ADD: u32 = 0x6B;
+
+        let (tx, rx) = mpsc::channel();
+        let slot = HOOK_TX.get_or_init(|| Mutex::new(None));
+        *slot.lock().ok()? = Some(tx);
+        let stop = std::sync::Arc::new(AtomicBool::new(false));
+        let thread_id = std::sync::Arc::new(AtomicU32::new(0));
+        let stop_t = stop.clone();
+        let tid_t = thread_id.clone();
+
+        unsafe extern "system" fn proc(code: i32, wparam: usize, lparam: isize) -> isize {
+            if code == HC_ACTION && (wparam == WM_KEYDOWN || wparam == WM_SYSKEYDOWN) {
+                let info = &*(lparam as *const win::KbdLlHookStruct);
+                if info.vk_code == VK_F11 {
+                    let hotkey = if win::GetAsyncKeyState(VK_CONTROL) & 0x8000 != 0 {
+                        Hotkey::Bar
+                    } else {
+                        Hotkey::Fullscreen
+                    };
+                    if let Some(slot) = HOOK_TX.get() {
+                        if let Ok(guard) = slot.lock() {
+                            if let Some(tx) = guard.as_ref() {
+                                let _ = tx.send(hotkey);
+                            }
+                        }
+                    }
+                    return 1;
+                }
+                if win::GetAsyncKeyState(VK_CONTROL) & 0x8000 != 0 {
+                    let hotkey = match info.vk_code {
+                        VK_M => Some(Hotkey::Mute),
+                        VK_OEM_MINUS | VK_SUBTRACT => Some(Hotkey::VolumeDown),
+                        VK_OEM_PLUS | VK_ADD => Some(Hotkey::VolumeUp),
+                        _ => None,
+                    };
+                    if let Some(hotkey) = hotkey {
+                        if let Some(slot) = HOOK_TX.get() {
+                            if let Ok(guard) = slot.lock() {
+                                if let Some(tx) = guard.as_ref() {
+                                    let _ = tx.send(hotkey);
+                                }
+                            }
+                        }
+                        return 1;
+                    }
+                }
+            }
+            win::CallNextHookEx(std::ptr::null_mut(), code, wparam, lparam)
+        }
+
+        let thread = std::thread::spawn(move || {
+            tid_t.store(unsafe { win::GetCurrentThreadId() }, Ordering::Release);
+            let hook = unsafe {
+                win::SetWindowsHookExW(
+                    WH_KEYBOARD_LL,
+                    Some(proc),
+                    win::GetModuleHandleW(std::ptr::null()),
+                    0,
+                )
+            };
+            if hook.is_null() {
+                return;
+            }
+            let mut msg = win::Msg::default();
+            while !stop_t.load(Ordering::Acquire) {
+                let ret = unsafe {
+                    win::GetMessageW(&mut msg, std::ptr::null_mut(), 0, 0)
+                };
+                if ret <= 0 {
+                    break;
+                }
+            }
+            unsafe { win::UnhookWindowsHookEx(hook) };
+            if let Some(slot) = HOOK_TX.get() {
+                if let Ok(mut guard) = slot.lock() {
+                    *guard = None;
+                }
+            }
+        });
+        while thread_id.load(Ordering::Acquire) == 0 {
+            std::thread::yield_now();
+        }
+        Some(Self { stop, thread_id, events: rx, thread: Some(thread) })
+    }
+}
+
+#[cfg(windows)]
+impl Drop for F11Watcher {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::Release);
+        const WM_QUIT: u32 = 0x0012;
+        let tid = self.thread_id.load(Ordering::Acquire);
+        if tid != 0 {
+            unsafe { win::PostThreadMessageW(tid, WM_QUIT, 0, 0) };
+        }
+        if let Some(t) = self.thread.take() {
+            let _ = t.join();
+        }
+        crate::core_bridge::reset_fullscreen_state();
+    }
+}
+
+/// Spawn the native core with the game and the generated configuration,
+/// detached from any console so no terminal window ever appears.
 pub fn launch_core(
     core: &Path,
     settings: &CoreSettings,
@@ -441,15 +949,20 @@ pub fn launch_core(
 ) -> Result<Child, String> {
     let mut cmd = Command::new(core);
     cmd.arg("-c").arg(ini).arg("-g").arg(&settings.game_path);
-    if cli.fullscreen || settings.launch_fullscreen {
-        cmd.arg("-f");
-    }
     if cli.user_index > 0 {
         cmd.arg("-u").arg(cli.user_index.to_string());
     }
     if let Some(port) = cli.debug_port {
         cmd.arg("-d").arg(port.to_string());
     }
+    #[cfg(windows)]
+    {
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        cmd.creation_flags(CREATE_NO_WINDOW);
+    }
+    cmd.stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null());
     cmd.spawn()
         .map_err(|e| format!("No se pudo lanzar {}: {e}", core.display()))
 }
@@ -488,5 +1001,31 @@ mod tests {
         assert_eq!(backend_id("OpenGL"), 0);
         assert_eq!(map_language("Español"), 1);
         assert_eq!(map_region("Europe"), 1);
+    }
+
+    #[test]
+    fn audio_settings_replace_forced_mute_with_real_output() {
+        let mut lines = vec![
+            "[System]".into(),
+            "sound_index=0".into(),
+            "[Audio]".into(),
+            "output_engine=3".into(),
+            "output_device=auto".into(),
+            "input_device=auto".into(),
+            "volume=0".into(),
+            "audio_muted=true".into(),
+            "muteWhenInBackground=true".into(),
+        ];
+        let mut audio = SystemConfig::default();
+        audio.audio_backend = "Cubeb".into();
+        audio.audio_volume = 0.85;
+        apply_audio_settings(&mut lines, &audio);
+        assert_eq!(lines.iter().find(|l| l.starts_with("output_engine=")), Some(&"output_engine=1".to_owned()));
+        assert_eq!(lines.iter().find(|l| l.starts_with("output_device=")), Some(&"output_device=auto".to_owned()));
+        assert_eq!(lines.iter().find(|l| l.starts_with("input_device=")), Some(&"input_device=auto".to_owned()));
+        assert_eq!(lines.iter().find(|l| l.starts_with("volume=")), Some(&"volume=85".to_owned()));
+        assert_eq!(lines.iter().find(|l| l.starts_with("audio_muted=")), Some(&"audio_muted=false".to_owned()));
+        assert_eq!(lines.iter().find(|l| l.starts_with("muteWhenInBackground=")), Some(&"muteWhenInBackground=false".to_owned()));
+        assert_eq!(lines.iter().find(|l| l.starts_with("sound_index=")), Some(&"sound_index=1".to_owned()));
     }
 }

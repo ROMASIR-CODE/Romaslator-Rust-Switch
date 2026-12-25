@@ -52,6 +52,7 @@ pub enum Icon {
     Chip,
     Display,
     Audio,
+    Muted,
     Controller,
     Network,
     Shield,
@@ -258,6 +259,11 @@ impl Icon {
                 shapes.push(Shape::line(
                     vec![p(12.5, 3.5), p(14.5, 8.0), p(12.5, 12.5)], thin,
                 ));
+            }
+            Self::Muted => {
+                shapes.push(poly(&[(2.5, 6.2), (5.5, 6.2), (8.5, 3.2), (8.5, 12.8), (5.5, 9.8), (2.5, 9.8)]));
+                shapes.push(Shape::line(vec![p(10.8, 5.8), p(14.2, 10.2)], stroke));
+                shapes.push(Shape::line(vec![p(14.2, 5.8), p(10.8, 10.2)], stroke));
             }
             Self::Controller => {
                 shapes.push(rect_outline(egui::Rect::from_min_max(p(1.8, 5.0), p(14.2, 11.6)), CornerRadius::same(3), stroke));
@@ -495,6 +501,88 @@ pub fn option_row<R>(ui: &mut egui::Ui, kind: Icon, label: &str, accent: Color32
     .inner
 }
 
+/// Compact standard button with a leading vector icon.
+pub fn button(ui: &mut egui::Ui, kind: Icon, label: impl Into<egui::WidgetText>, accent: Color32) -> Response {
+    let text = label.into();
+    ui.horizontal(|ui| {
+        ui.add_space(1.0);
+        icon(ui, kind, 14.0, accent);
+        ui.add_space(3.0);
+        ui.button(text)
+    })
+    .inner
+}
+
+/// Compact small button with a leading vector icon.
+pub fn small_button(ui: &mut egui::Ui, kind: Icon, label: impl Into<egui::WidgetText>, accent: Color32) -> Response {
+    let text = label.into();
+    ui.horizontal(|ui| {
+        icon(ui, kind, 12.0, accent);
+        ui.add_space(2.0);
+        ui.small_button(text)
+    })
+    .inner
+}
+
+/// Standard checkbox with a leading vector icon.
+pub fn checkbox(ui: &mut egui::Ui, kind: Icon, value: &mut bool, label: impl Into<egui::WidgetText>, accent: Color32) -> Response {
+    let text = label.into();
+    ui.horizontal(|ui| {
+        icon(ui, kind, 14.0, if *value { accent } else { tint(accent, 150) });
+        ui.add_space(2.0);
+        ui.checkbox(value, text)
+    })
+    .inner
+}
+
+/// Selectable row with a leading vector icon that brightens when selected.
+pub fn selectable_label(ui: &mut egui::Ui, kind: Icon, selected: bool, label: impl Into<egui::WidgetText>, accent: Color32, glow: Color32) -> Response {
+    let text = label.into();
+    ui.horizontal(|ui| {
+        icon(ui, kind, 14.0, if selected { glow } else { accent });
+        ui.add_space(2.0);
+        ui.selectable_label(selected, text)
+    })
+    .inner
+}
+
+/// Selectable value row with a leading vector icon.
+pub fn selectable_value<Value: PartialEq>(
+    ui: &mut egui::Ui,
+    kind: Icon,
+    current_value: &mut Value,
+    selected_value: Value,
+    label: impl Into<egui::WidgetText>,
+    accent: Color32,
+    glow: Color32,
+) -> Response {
+    let text = label.into();
+    let selected = *current_value == selected_value;
+    ui.horizontal(|ui| {
+        icon(ui, kind, 14.0, if selected { glow } else { accent });
+        ui.add_space(2.0);
+        ui.selectable_value(current_value, selected_value, text)
+    })
+    .inner
+}
+
+/// Menu bar entry with a leading vector icon and a popup body.
+pub fn menu_button<R>(
+    ui: &mut egui::Ui,
+    kind: Icon,
+    label: &str,
+    accent: Color32,
+    add_contents: impl FnOnce(&mut egui::Ui) -> R,
+) -> Response {
+    let mut response = None;
+    ui.horizontal(|ui| {
+        icon(ui, kind, 14.0, accent);
+        ui.add_space(1.0);
+        response = Some(ui.menu_button(label, add_contents).response);
+    });
+    response.expect("menu_button response")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -507,12 +595,12 @@ mod tests {
             Icon::FolderOpen, Icon::Back, Icon::ArrowLeft, Icon::ArrowRight, Icon::ArrowUp,
             Icon::ArrowDown, Icon::Settings, Icon::Palette, Icon::Store, Icon::Import,
             Icon::Logs, Icon::Library, Icon::Save, Icon::Info, Icon::Check, Icon::Close,
-            Icon::Chip, Icon::Display, Icon::Audio, Icon::Controller, Icon::Network,
+            Icon::Chip, Icon::Display, Icon::Audio, Icon::Muted, Icon::Controller, Icon::Network,
             Icon::Shield, Icon::Amiibo, Icon::Mount, Icon::Unmount, Icon::Format,
             Icon::Restore, Icon::Download, Icon::Upload, Icon::Refresh, Icon::Expand,
             Icon::Contrast, Icon::Bolt, Icon::Clock, Icon::Eye, Icon::Filter, Icon::Keyboard,
             Icon::Wrench, Icon::Cloud, Icon::Game, Icon::FolderSync,
         ];
-        assert_eq!(all.len(), 53);
+        assert_eq!(all.len(), 54);
     }
 }

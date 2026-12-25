@@ -103,6 +103,37 @@ impl GameEntry {
         }
     }
 
+    /// Locate dedicated wide banner / hero art for this title. Portrait covers
+    /// are deliberately excluded so library icons never turn into background banners.
+    pub fn banner_path(&self) -> Option<PathBuf> {
+        let art = config_dir().join("artwork");
+        let custom = art.join("custom").join(&self.title_id);
+        let dir = self.path.parent().unwrap_or(std::path::Path::new("."));
+        let compact = normalize_name(&self.title);
+        let mut candidates = Vec::new();
+        for ext in ["jpg", "jpeg", "png", "webp"] {
+            candidates.push(custom.join(format!("banner.{ext}")));
+        }
+        for base in [art.join("banner"), art.join("hero"), art.clone(), dir.join("banner"), dir.to_path_buf()] {
+            for ext in ["jpg", "jpeg", "png", "webp"] {
+                candidates.push(base.join(format!("{}.{ext}", self.title_id)));
+                if !compact.is_empty() {
+                    candidates.push(base.join(format!("{compact}.{ext}")));
+                }
+            }
+        }
+        if let Some(profile) = crate::core_bridge::lichii_profile_dir() {
+            let la = profile.join("artwork");
+            for folder in ["banner", "hero"] {
+                let base = la.join(folder);
+                for ext in ["jpg", "jpeg", "png", "webp"] {
+                    candidates.push(base.join(format!("{}.{ext}", self.title_id)));
+                }
+            }
+        }
+        candidates.into_iter().find(|p| p.is_file() && is_wide_art(p))
+    }
+
     pub fn size_label(&self) -> String {
         let mb = self.size_bytes as f64 / (1024.0 * 1024.0);
         if mb >= 1024.0 {
@@ -205,44 +236,79 @@ fn inspect_magic(path: &Path) -> String {
     }
 }
 
+/// Vertical game icons / box art only. Wide banners and heroes are never valid
+/// library icons, so their aspect ratio is rejected before selection.
+fn is_portrait_art(path: &Path) -> bool {
+    let Ok((w, h)) = image::image_dimensions(path) else {
+        return false;
+    };
+    if h == 0 || w == 0 {
+        return false;
+    }
+    (w as f32 / h as f32) <= 1.55
+}
+
 fn find_cover(dir: &Path, title_id: &str, title: &str) -> Option<PathBuf> {
     let art = config_dir().join("artwork");
-    let mut candidates = vec![
-        dir.join(format!("{title_id}.jpg")),
-        dir.join(format!("{title_id}.png")),
-        art.join(format!("{title_id}.jpg")),
-        art.join(format!("{title_id}.png")),
-        art.join("cover").join(format!("{title_id}.jpg")),
-        art.join("cover").join(format!("{title_id}.png")),
-        art.join("boxart").join(format!("{title_id}.jpg")),
-        art.join("boxart").join(format!("{title_id}.png")),
-        art.join(format!("{title}.jpg")),
-        art.join(format!("{title}.png")),
-        art.join("cover").join(format!("{title}.jpg")),
-        art.join("cover").join(format!("{title}.png")),
-        dir.join("cover.jpg"),
-        dir.join("cover.png"),
-    ];
+    let custom = art.join("custom").join(title_id);
     let compact = normalize_name(title);
-    for ext in ["jpg", "png"] {
-        candidates.push(art.join("sgdb").join(format!("{title_id}.{ext}")));
-        candidates.push(art.join(format!("{compact}.{ext}")));
-        candidates.push(art.join("cover").join(format!("{compact}.{ext}")));
-    }
-    // Banners, boxart and hero art already cached by Lichii for loaded games.
-    if let Some(lichii) = crate::core_bridge::lichii_profile_dir() {
-        let lichii_art = lichii.join("artwork");
-        for folder in ["banner", "boxart", "hero", "cover", "sgdb", ""] {
-            for ext in ["jpg", "png"] {
-                let base = if folder.is_empty() { lichii_art.clone() } else { lichii_art.join(folder) };
+    let mut candidates = vec![
+        custom.join("custom.png"),
+        custom.join("custom.jpg"),
+        custom.join("custom.jpeg"),
+    ];
+    // Portrait icons already cached for installed games, before any wide art.
+    if let Some(profile) = crate::core_bridge::lichii_profile_dir() {
+        let icons = profile.join("icons");
+        for ext in ["png", "jpg", "jpeg"] {
+            candidates.push(icons.join(format!("{title_id}.{ext}")));
+        }
+        let profile_art = profile.join("artwork");
+        for folder in ["", "boxart", "cover", "sgdb"] {
+            let base = if folder.is_empty() { profile_art.clone() } else { profile_art.join(folder) };
+            for ext in ["png", "jpg", "jpeg"] {
                 candidates.push(base.join(format!("{title_id}.{ext}")));
-                if !folder.is_empty() {
-                    candidates.push(base.join(format!("{compact}.{ext}")));
-                }
             }
         }
     }
-    candidates.into_iter().find(|p| p.is_file())
+    for ext in ["png", "jpg", "jpeg", "webp"] {
+        candidates.push(dir.join(format!("{title_id}.{ext}")));
+        candidates.push(art.join(format!("{title_id}.{ext}")));
+        candidates.push(art.join("cover").join(format!("{title_id}.{ext}")));
+        candidates.push(art.join("boxart").join(format!("{title_id}.{ext}")));
+        candidates.push(art.join("sgdb").join(format!("{title_id}.{ext}")));
+        candidates.push(art.join("icon").join(format!("{title_id}.{ext}")));
+    }
+    for ext in ["png", "jpg", "jpeg", "webp"] {
+        candidates.push(art.join(format!("{compact}.{ext}")));
+        candidates.push(art.join("cover").join(format!("{compact}.{ext}")));
+        candidates.push(art.join("boxart").join(format!("{compact}.{ext}")));
+        candidates.push(art.join(format!("{title}.{ext}")));
+        candidates.push(art.join("cover").join(format!("{title}.{ext}")));
+        candidates.push(dir.join(format!("cover.{ext}")));
+        candidates.push(dir.join(format!("{title}.{ext}")));
+    }
+    candidates.into_iter().find(|p| p.is_file() && is_portrait_art(p))
+}
+
+pub fn cover_is_valid(path: &Option<PathBuf>) -> bool {
+    path.as_ref().is_some_and(|p| p.is_file() && is_portrait_art(p))
+}
+
+/// Resolve the current icon for a title id without a full library scan.
+pub fn find_cover_for_title(title_id: &str, title: &str) -> Option<PathBuf> {
+    find_cover(Path::new("."), title_id, title)
+}
+
+fn is_wide_art(path: &Path) -> bool {
+    let Ok((w, h)) = image::image_dimensions(path) else {
+        return false;
+    };
+    h > 0 && w as f32 / h as f32 >= 1.35
+}
+
+pub fn is_wide_art_path(path: &Path) -> bool {
+    is_wide_art(path)
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -262,12 +328,13 @@ impl Library {
             .and_then(|t| serde_json::from_str(&t).ok())
             .unwrap_or_default();
         for game in &mut lib.games {
-            if game.cover_path.as_ref().map(|c| !c.is_file()).unwrap_or(true) {
-                if let Some(art) = game.path.parent().and_then(|dir| {
-                    find_cover(dir, &game.title_id, &game.title)
-                }) {
-                    game.cover_path = Some(art);
-                }
+            let preferred = game.path.parent().and_then(|dir| {
+                find_cover(dir, &game.title_id, &game.title)
+            });
+            if preferred.is_some() && preferred != game.cover_path {
+                game.cover_path = preferred;
+            } else if !cover_is_valid(&game.cover_path) {
+                game.cover_path = None;
             }
         }
         lib
@@ -312,8 +379,12 @@ impl Library {
                                 }
                             }
                         }
-                        if existing.cover_path.as_ref().map(|c| !c.is_file()).unwrap_or(true) {
-                            existing.cover_path = find_cover(p.parent().unwrap_or(root), &existing.title_id, &existing.title);
+                        if let Some(art) = find_cover(p.parent().unwrap_or(root), &existing.title_id, &existing.title) {
+                            if !cover_is_valid(&existing.cover_path) || Some(&art) != existing.cover_path.as_ref() {
+                                existing.cover_path = Some(art);
+                            }
+                        } else if !cover_is_valid(&existing.cover_path) {
+                            existing.cover_path = None;
                         }
                     } else {
                         self.games.push(GameEntry::from_path(p));

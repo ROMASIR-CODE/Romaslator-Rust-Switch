@@ -1,6 +1,7 @@
 //! Advanced Graphics: renderer enhancements plus the
 //! generic global adaptive frame-skip engine, tunable and live-monitored.
 
+use crate::icons::{self, Icon};
 use super::RomaslatorApp;
 use crate::config::Upscaler;
 use crate::frameskip::FrameSkipMode;
@@ -12,12 +13,12 @@ impl RomaslatorApp {
         ui.horizontal(|ui| {
             ui.label(egui::RichText::new("Gráficos avanzados").size(22.0).color(p.glow.color()).strong());
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if ui.button("Restablecer gráficos").clicked() {
+                if icons::button(ui, Icon::Display, "Restablecer gráficos", p.menu_accent.color()).clicked() {
                     self.cfg.graphics = Default::default();
                     self.mark_dirty();
                     self.status_message = "Gráficos restaurados a valores recomendados".into();
                 }
-                if ui.button("Aplicar recomendados").clicked() {
+                if icons::button(ui, Icon::Check, "Aplicar recomendados", p.menu_accent.color()).clicked() {
                     self.apply_recommended_graphics();
                 }
             });
@@ -77,7 +78,7 @@ impl RomaslatorApp {
 
                 let fs = &mut self.cfg.graphics.frameskip;
                 let mut dirty = false;
-                dirty |= ui.checkbox(&mut fs.enabled, "Activar frame-skip global").changed();
+                dirty |= icons::checkbox(ui, Icon::Bolt, &mut fs.enabled, "Activar frame-skip global", p.menu_accent.color()).changed();
                 ui.horizontal_wrapped(|ui| {
                     ui.label("Modo:");
                     for mode in [
@@ -87,7 +88,7 @@ impl RomaslatorApp {
                         FrameSkipMode::AutoAggressive,
                         FrameSkipMode::Eco,
                     ] {
-                        if ui.selectable_label(fs.mode == mode, mode.label()).changed() {
+                        if icons::selectable_label(ui, Icon::Display, fs.mode == mode, mode.label(), p.menu_accent.color(), p.glow.color()).changed() {
                             fs.mode = mode;
                             fs.enabled = mode != FrameSkipMode::Off;
                             dirty = true;
@@ -110,10 +111,10 @@ impl RomaslatorApp {
                     dirty |= r.add(egui::Slider::new(&mut fs.consecutive_slow, 1..=20).text("Frames lentos para subir")).changed();
                     dirty |= r.add(egui::Slider::new(&mut fs.consecutive_fast, 1..=40).text("Frames rápidos para bajar")).changed();
                     dirty |= r.add(egui::Slider::new(&mut fs.spike_percentile, 0.5..=0.99).text("Percentil de picos")).changed();
-                    dirty |= r.checkbox(&mut fs.spike_boost, "Refuerzo ante picos (p95)").changed();
-                    dirty |= r.checkbox(&mut fs.delta_compensation, "Compensar delta-time (evita cámara lenta)").changed();
-                    dirty |= r.checkbox(&mut fs.input_latency_guard, "Protección de latencia de entrada").changed();
-                    dirty |= r.checkbox(&mut fs.learn_per_game, "Aprender perfil por título (arranque en caliente)").changed();
+                    dirty |= icons::checkbox(r, Icon::Bolt, &mut fs.spike_boost, "Refuerzo ante picos (p95)", p.menu_accent.color()).changed();
+                    dirty |= icons::checkbox(r, Icon::Clock, &mut fs.delta_compensation, "Compensar delta-time (evita cámara lenta)", p.menu_accent.color()).changed();
+                    dirty |= icons::checkbox(r, Icon::Clock, &mut fs.input_latency_guard, "Protección de latencia de entrada", p.menu_accent.color()).changed();
+                    dirty |= icons::checkbox(r, Icon::Import, &mut fs.learn_per_game, "Aprender perfil por título (arranque en caliente)", p.menu_accent.color()).changed();
                 });
                 ui.label(egui::RichText::new(format!(
                     "Límite efectivo: {} saltos por frame · suelo {} FPS · modo {}",
@@ -160,14 +161,14 @@ impl RomaslatorApp {
                 .selected_text(&g.renderer_backend)
                 .show_ui(ui, |ui| {
                     for b in ["Vulkan", "OpenGL", "D3D12", "Null"] {
-                        ui.selectable_value(&mut g.renderer_backend, b.to_owned(), b);
+                        icons::selectable_value(ui, Icon::Display, &mut g.renderer_backend, b.to_owned(), b, p.menu_accent.color(), p.glow.color());
                     }
                 });
             egui::ComboBox::from_label("Escalado / upscaler")
                 .selected_text(g.upscaler.label())
                 .show_ui(ui, |ui| {
                     for u in [Upscaler::None, Upscaler::DLSS, Upscaler::FSR, Upscaler::Bilinear, Upscaler::Nearest] {
-                        ui.selectable_value(&mut g.upscaler, u, u.label());
+                        icons::selectable_value(ui, Icon::Display, &mut g.upscaler, u, u.label(), p.menu_accent.color(), p.glow.color());
                     }
                 });
         });
@@ -177,24 +178,24 @@ impl RomaslatorApp {
         dirty |= ui.add(egui::Slider::new(&mut g.fps_limit, 30..=144).text("Límite de FPS")).changed();
         dirty |= ui.add(egui::Slider::new(&mut g.cpu_thread_count, 1..=16).text("Hilos de CPU")).changed();
         dirty |= ui.add(egui::Slider::new(&mut g.anisotropic_filtering, 0..=16).text("Filtrado anisótropo")).changed();
-        dirty |= ui.checkbox(&mut g.vsync, "VSync").changed();
-        dirty |= ui.checkbox(&mut g.hdr, "Salida HDR nativa (Switch 2)").changed();
-        dirty |= ui.checkbox(&mut g.dithering, "Dithering").changed();
-        dirty |= ui.checkbox(&mut g.docked_mode, "Modo acoplado (docked)").changed();
-        dirty |= ui.checkbox(&mut g.show_performance_overlay, "Superposición de rendimiento").changed();
+        dirty |= icons::checkbox(ui, Icon::Display, &mut g.vsync, "VSync", p.menu_accent.color()).changed();
+        dirty |= icons::checkbox(ui, Icon::Display, &mut g.hdr, "Salida HDR nativa (Switch 2)", p.menu_accent.color()).changed();
+        dirty |= icons::checkbox(ui, Icon::Display, &mut g.dithering, "Dithering", p.menu_accent.color()).changed();
+        dirty |= icons::checkbox(ui, Icon::Display, &mut g.docked_mode, "Modo acoplado (docked)", p.menu_accent.color()).changed();
+        dirty |= icons::checkbox(ui, Icon::Eye, &mut g.show_performance_overlay, "Superposición de rendimiento", p.menu_accent.color()).changed();
         ui.horizontal(|ui| {
             egui::ComboBox::from_label("Filtro de texturas")
                 .selected_text(&g.texture_filter)
                 .show_ui(ui, |ui| {
                     for f in ["Auto", "Nearest", "Bilinear", "Bicubic", "Spline-1", "Gaussian", "Lanczos", "ScaleForce", "FSR", "Area", "MMPX", "SGSR", "SGSR Edge"] {
-                        ui.selectable_value(&mut g.texture_filter, f.to_owned(), f);
+                        icons::selectable_value(ui, Icon::Display, &mut g.texture_filter, f.to_owned(), f, p.menu_accent.color(), p.glow.color());
                     }
                 });
             egui::ComboBox::from_label("Antialiasing")
                 .selected_text(&g.anti_aliasing)
                 .show_ui(ui, |ui| {
                     for a in ["Auto", "No AA", "FXAA", "SMAA"] {
-                        ui.selectable_value(&mut g.anti_aliasing, a.to_owned(), a);
+                        icons::selectable_value(ui, Icon::Display, &mut g.anti_aliasing, a.to_owned(), a, p.menu_accent.color(), p.glow.color());
                     }
                 });
         });
@@ -207,13 +208,13 @@ impl RomaslatorApp {
         self.section_title(ui, "Rendimiento, cachés y compatibilidad");
         let g = &mut self.cfg.graphics;
         let mut dirty = false;
-        dirty |= ui.checkbox(&mut g.gpu_thread_split, "Dividir hilo GPU (front / back · NX2_GPU_THREAD_SPLIT)").changed();
-        dirty |= ui.checkbox(&mut g.nx2_boost, "NX2 boost (optimizaciones Switch 2)").changed();
-        dirty |= ui.checkbox(&mut g.fast_memcpy, "Fastmem / MMU de host (CPU)").changed();
-        dirty |= ui.checkbox(&mut g.async_shader_compilation, "Compilación asíncrona de shaders").changed();
-        dirty |= ui.checkbox(&mut g.pipeline_cache, "Caché persistente de pipelines").changed();
-        dirty |= ui.checkbox(&mut g.shader_cache, "Caché persistente de shaders").changed();
-        dirty |= ui.checkbox(&mut g.disable_surface_cache, "Desactivar caché de superficies").changed();
+        dirty |= icons::checkbox(ui, Icon::Chip, &mut g.gpu_thread_split, "Dividir hilo GPU (front / back · NX2_GPU_THREAD_SPLIT)", p.menu_accent.color()).changed();
+        dirty |= icons::checkbox(ui, Icon::Bolt, &mut g.nx2_boost, "NX2 boost (optimizaciones Switch 2)", p.menu_accent.color()).changed();
+        dirty |= icons::checkbox(ui, Icon::Bolt, &mut g.fast_memcpy, "Fastmem / MMU de host (CPU)", p.menu_accent.color()).changed();
+        dirty |= icons::checkbox(ui, Icon::Chip, &mut g.async_shader_compilation, "Compilación asíncrona de shaders", p.menu_accent.color()).changed();
+        dirty |= icons::checkbox(ui, Icon::Chip, &mut g.pipeline_cache, "Caché persistente de pipelines", p.menu_accent.color()).changed();
+        dirty |= icons::checkbox(ui, Icon::Chip, &mut g.shader_cache, "Caché persistente de shaders", p.menu_accent.color()).changed();
+        dirty |= icons::checkbox(ui, Icon::Chip, &mut g.disable_surface_cache, "Desactivar caché de superficies", p.menu_accent.color()).changed();
         ui.label(egui::RichText::new(
             "Equivalentes CPU adicionales: Unsafe FMA, Faster FRSQRTE/FRECPE, Faster ASIMD, ignorar monitor global, auto-stub de servicios y HLE de macros (se exportan en launch_<TITLE_ID>.json)."
         ).small().color(p.muted_text.color()));

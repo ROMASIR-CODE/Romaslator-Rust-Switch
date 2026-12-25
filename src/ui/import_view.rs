@@ -41,7 +41,7 @@ impl RomaslatorApp {
                     .show(ui, |ui| {
                         ui.horizontal(|ui| {
                             icons::icon(ui, Icon::FolderSync, 16.0, accent);
-                            if ui.selectable_label(sel, format!("{} · {}", clean_brands(&prof.name), clean_brands(&prof.path.display().to_string()))).clicked() {
+                            if icons::selectable_label(ui, Icon::Import, sel, format!("{} · {}", clean_brands(&prof.name), clean_brands(&prof.path.display().to_string())), p.menu_accent.color(), p.glow.color()).clicked() {
                                 self.selected_profile = Some(i);
                             }
                             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -63,7 +63,7 @@ impl RomaslatorApp {
         ui.separator();
         self.section_title(ui, "Modo de importación");
         for mode in [ImportMode::KeepOldData, ImportMode::Move, ImportMode::Link, ImportMode::StartFresh] {
-            if ui.selectable_label(self.import_mode == mode, mode.label()).clicked() {
+            if icons::selectable_label(ui, Icon::Import, self.import_mode == mode, mode.label(), p.menu_accent.color(), p.glow.color()).clicked() {
                 self.import_mode = mode;
             }
             ui.label(egui::RichText::new(mode.description()).small().color(p.muted_text.color()));
@@ -124,6 +124,7 @@ impl RomaslatorApp {
         let p = self.active_palette().clone();
         let accent = p.menu_accent.color();
         egui::Window::new("Asistente de importación de perfil")
+            .order(egui::Order::Foreground)
             .collapsible(false)
             .resizable(false)
             .default_width(560.0)
@@ -155,18 +156,17 @@ impl RomaslatorApp {
                     ui.label("No se encontraron perfiles automáticos. Puedes seleccionar una carpeta manualmente o empezar de cero.");
                 } else {
                     for (i, prof) in self.detected_profiles.iter().enumerate() {
-                        if ui.selectable_label(self.selected_profile == Some(i),
-                            format!("{} · {} ({} archivos)",
+                        if icons::selectable_label(ui, Icon::Folder, self.selected_profile == Some(i), format!("{} · {} ({} archivos)",
                                 clean_brands(&prof.name),
                                 clean_brands(&prof.path.display().to_string()),
-                                prof.file_count)).clicked() {
+                                prof.file_count), accent, p.glow.color()).clicked() {
                             self.selected_profile = Some(i);
                         }
                     }
                 }
                 ui.separator();
                 for mode in [ImportMode::KeepOldData, ImportMode::Move, ImportMode::Link, ImportMode::StartFresh] {
-                    if ui.selectable_label(self.import_mode == mode, mode.label()).clicked() {
+                    if icons::selectable_label(ui, Icon::Import, self.import_mode == mode, mode.label(), p.menu_accent.color(), p.glow.color()).clicked() {
                         self.import_mode = mode;
                     }
                     ui.label(egui::RichText::new(mode.description()).small().color(p.muted_text.color()));

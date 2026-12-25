@@ -2,6 +2,7 @@
 //! grouped by INI section, searchable, with typed widgets and vector icons.
 
 use super::RomaslatorApp;
+use crate::config::SystemConfig;
 use crate::icons::{self, Icon};
 use crate::options::{self, OptionKind, OptionSpec};
 use eframe::egui;
@@ -37,6 +38,18 @@ impl RomaslatorApp {
         let mut effective = options::read_effective(&crate::core_bridge::base_config_lines());
         for (k, v) in &self.cfg.core_options {
             effective.insert(k.clone(), v.clone());
+        }
+        // SystemConfig is the single source of truth for the core's audio keys.
+        let owned: Vec<(String, String)> = effective
+            .keys()
+            .filter_map(|id| {
+                let (section, key) = id.split_once('/')?;
+                let value = self.cfg.system.owned_option_value(section, key)?;
+                Some((id.clone(), value))
+            })
+            .collect();
+        for (id, value) in owned {
+            effective.insert(id, value);
         }
 
         ui.horizontal(|ui| {
@@ -248,7 +261,7 @@ impl RomaslatorApp {
                             let value = canonical.get(i).copied().unwrap_or_else(|| label.to_owned());
                             let selected = options::normalise_enum(canonical, raw)
                                 == options::normalise_enum(canonical, &i.to_string());
-                            if ui.selectable_label(selected, *label).clicked() {
+                            if icons::selectable_label(ui, Icon::Settings, selected, *label, p.menu_accent.color(), p.glow.color()).clicked() {
                                 next = Some(if canonical.is_empty() { i.to_string() } else { value.to_owned() });
                             }
                         }
@@ -278,7 +291,12 @@ impl RomaslatorApp {
         }
 
         if let Some(value) = next {
-            self.cfg.core_options.insert(id.to_owned(), value);
+            if SystemConfig::owns_core_key(spec.section, &spec.key) {
+                self.cfg.system.apply_owned_option(spec.section, &spec.key, &value);
+                self.apply_live_audio();
+            } else {
+                self.cfg.core_options.insert(id.to_owned(), value);
+            }
             true
         } else {
             false

@@ -2,6 +2,10 @@
 //! frame-skip, library, mod store, profile import and emulation harness.
 
 pub mod amiibo;
+pub mod artwork;
+pub mod audio;
+pub mod banner;
+pub mod benchmark;
 pub mod config;
 pub mod core_bridge;
 pub mod emulation;

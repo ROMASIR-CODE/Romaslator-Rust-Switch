@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<style>
+  :root {
+    --cielo-alto: #12180e;
+    --cielo-bajo: #5e6d36;
+    --sol: #d6dd84;
+    --suelo: #141a0d;
+  }
+  html, body {
+    margin: 0;
+    padding: 0;
+    background-color: var(--cielo-alto);
+    background-image:
+      radial-gradient(circle at 30% 30%, var(--sol), transparent),
+      linear-gradient(180deg, var(--cielo-alto) 0%, var(--cielo-bajo) 100%);
+  }
+</style>
+</head>
+<body>
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" preserveAspectRatio="none">
+    <rect x="0" y="70" width="100" height="30" fill="#141a0d" />
+    <circle cx="30" cy="30" r="5" fill="#e6eb9c" />
+    <ellipse cx="80" cy="82" rx="20" ry="24" fill="#202912" />
+    <ellipse cx="10" cy="86" rx="14" ry="20" fill="#0e1509" />
+  </svg>
+</body>
+</html>

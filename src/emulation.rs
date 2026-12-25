@@ -1,7 +1,7 @@
 //! Emulation session lifecycle, firmware/key discovery, core settings generation,
 //! performance overlay, save slots, compatibility reports and CLI parsing.
 
-use crate::config::{AppConfig, ConsoleMode, Upscaler};
+use crate::config::{AppConfig, ConsoleMode, SystemConfig, Upscaler};
 use std::collections::HashMap;
 use crate::frameskip::{AdaptiveFrameSkip, FrameDecision, FrameSkipMode};
 use crate::library::GameEntry;
@@ -123,6 +123,7 @@ pub struct CoreSettings {
     pub docked_mode: bool,
     pub region: String,
     pub language: String,
+    pub audio: SystemConfig,
     pub audio_volume: f32,
     pub sound_speed: f32,
     pub frameskip_mode: FrameSkipMode,
@@ -176,6 +177,7 @@ impl CoreSettings {
             docked_mode: cfg.graphics.docked_mode,
             region: cfg.system.region.clone(),
             language: cfg.system.language.clone(),
+            audio: cfg.system.clone(),
             audio_volume: cfg.system.audio_volume,
             sound_speed: cfg.system.sound_speed,
             frameskip_mode: if fs.enabled { fs.mode } else { FrameSkipMode::Off },
@@ -375,8 +377,6 @@ impl EmulationSession {
             settings.frameskip_target_fps,
             settings.frameskip_max_skip
         )));
-        let _ = settings.write_descriptor(&cfg.paths.cache_dir);
-
         let mut state = SessionState::Running;
         let mut external_pid = None;
         let mut core_path = None;

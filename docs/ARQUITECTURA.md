@@ -10,15 +10,16 @@
 ├─────────────────────────────────────────────────────────────────────┤
 │ UI: src/ui/*  (RomaslatorApp implementa eframe::App)                 │
 │   logic(dt) → tick de sesión, repaint, autoguardado diferido         │
-│   ui()      → apply_theme → wallpaper(ctx.content_rect()) →          │
-│               menu_bar + sidebar → vista → detalles                  │
+│   ui()      → apply_theme → wallpaper → banner del juego →           │
+│               menu_bar + sidebar → vista / barra sobre el juego      │
 ├─────────────────────────────────────────────────────────────────────┤
-│ Núcleo de datos (src/lib.rs expone 10 módulos públicos):             │
-│   config · theme · wallpaper · html_wallpaper · frameskip            │
-│   library · mod_store · import · emulation                           │
+│ Núcleo de datos (src/lib.rs expone 17 módulos públicos):             │
+│   config · theme · wallpaper · html_wallpaper · banner · artwork     │
+│   frameskip · library · mod_store · import · emulation · options     │
+│   amiibo · icons · core_bridge · benchmark                           │
 ├─────────────────────────────────────────────────────────────────────┤
 │ Frontera de proceso (opcional):                                      │
-│   cache/launch_<TITLE_ID>.json → núcleo (-c ini -g juego -f)          │
+│   cache/romaslator-core.ini → núcleo (-c ini -g juego)               │
 │   o arnés integrado de ritmo/perfilado dentro de EmulationSession    │
 └─────────────────────────────────────────────────────────────────────┘
 ```
@@ -30,9 +31,9 @@ La dirección de dependencias es acíclica: `ui` depende de los módulos núcleo
 1. `main` invoca `CliArgs::parse()` y atiende `-h`/`-v` antes de abrir ventana.
 2. Inicializa `tracing_subscriber` con `-x <filtro>` o `romaslator=info,warn`.
 3. Decodifica `assets/romaslator_256.png` embebido en el binario como `egui::IconData`; si falla, usa un píxel verde.
-4. Construye `eframe::NativeOptions` (1280×800, mínimo 900×600, `-f`, icono).
+4. Construye `eframe::NativeOptions` con `menu_viewport_size()` adaptada al DPI del sistema (mínimo 720×480 puntos lógicos) e icono embebido, sin consola en el arranque normal.
 5. `RomaslatorApp::new` aplica `--config` mediante `set_config_override`, carga `AppConfig`, crea directorios, aplica la paleta a `egui::Context`, carga `Library` y escanea `library_roots`, abre `ModStore`, carga `ImportState` y detecta perfiles externos.
-6. Si se pasó un juego por CLI, `library.add_file` lo indexa, `launch_selected` construye `EmulationSession` y la UI abre la pestaña *Registros y sesión*.
+6. Si se pasó un juego por CLI, `library.add_file` lo indexa y `launch_selected` construye `EmulationSession`.
 
 ## Flujo por frame (`eframe::App::logic`)
 
@@ -44,11 +45,12 @@ La dirección de dependencias es acíclica: `ui` depende de los módulos núcleo
 
 ## Flujo de dibujo (`eframe::App::ui`)
 
-1. `apply_theme` aplica estilo visual egui de la paleta activa.
+1. `apply_theme` aplica estilo visual egui compacto de la paleta activa.
 2. `wallpaper_engine.paint` dibuja en `LayerId::background()` sobre `ctx.content_rect()` con UV calculados a partir de zoom, offset, paralaje y fit; el caché por `cache_key` + `mtime` evita recomputar texturas y cubre todo el viewport.
-3. `draw_menu_bar` (`egui::MenuBar` + toolbar), `draw_sidebar` (panel lateral estilo Romaslator) y `draw_status_bar`.
-4. `CentralPanel::no_frame().show` despacha a una de las 7 vistas; *Biblioteca* reserva la parte inferior para el panel de detalles fijo.
-5. Ventanas modales opcionales: asistente de importación y editor de informe de compatibilidad.
+3. Si cambió `selected_game`, `refresh_selected_banner` resuelve `banner_path()` y fija `BannerEngine::select_path`; `paint_banner_window` pinta el banner del juego seleccionado en `Order::Background` dentro de la banda reservada, con crossfade, por encima del wallpaper y por debajo de menús, opciones, popups y modales.
+4. `draw_menu_bar` (`egui::MenuBar` + toolbar), `draw_sidebar` y `draw_status_bar`. En modo juego, `draw_game_bar` pinta la barra superior sobre la ventana del núcleo.
+5. `CentralPanel::no_frame().show` despacha a una de las 11 vistas; *Biblioteca* reserva la banda del banner y el panel de detalles fijo.
+6. Ventanas modales opcionales: *Arte del juego*, asistente de importación y editor de informe de compatibilidad, todas en `Order::Foreground`.
 
 ## Flujo de frame-skip adaptativo
 
@@ -71,18 +73,23 @@ Sin tablas por juego: el algoritmo es global y cualquier título se adapta por s
 
 | Archivo | Productor | Formato | Estrategia |
 |---|---|---|---|
-| `%APPDATA%\romaslator\romaslator.json` | `AppConfig::save` | JSON pretty | `.json.tmp` + `rename`; corrupto → `.json.bak` + default |
+| `%LOCALAPPDATA%\romaslator\romaslator.json` | `AppConfig::save` | JSON pretty | `.json.tmp` + `rename`; corrupto → `.json.bak` + default |
 | `%LOCALAPPDATA%\romaslator\library.json` | `Library::save` | JSON | escritura directa |
 | `%LOCALAPPDATA%\romaslator\mods\installed_mods.json` | `ModStoreState::save` | JSON | escritura directa |
 | `%LOCALAPPDATA%\romaslator\import_state.json` | `ImportState::save` | JSON | historial + `interrupted` para recuperación |
-| `%LOCALAPPDATA%\romaslator\cache\launch_<TITLE_ID>.json` | `CoreSettings::write_descriptor` | JSON | descriptor completo de arranque |
+| `%LOCALAPPDATA%\romaslator\cache\romaslator-core.ini` | `core_bridge::write_core_config` | INI | INI fusionado del núcleo, ventana gobernada por Win32 y salida de audio real |
+| `%LOCALAPPDATA%\romaslator\artwork\sgdb\api\<16hex>.json` | `artwork::fetch_gallery` | JSON | caché de galería en línea |
 | `%LOCALAPPDATA%\romaslator\saves\<TITLE_ID>\slot_NN.json` | `EmulationSession::save_state` | JSON | metadatos de ranura + `learned_skip` |
+
+`%APPDATA%\romaslator` es una unión (junction) a `%LOCALAPPDATA%\romaslator`.
 
 ## Frontera con el núcleo
 
-`EmulationSession::start` resuelve el núcleo con `core_bridge::find_core`: primero `cfg.core_executable`, luego `ROMASLATOR_CORE`, `romaslator-core.exe` junto al ejecutable, `~\Games\Switch\romaslator-core.exe`, `C:\Games\Switch\romaslator-core.exe` y las rutas de Program Files / LOCALAPPDATA. `core_bridge::write_core_config` parte de la configuración efectiva del perfil heredado (`sdl2-config.ini` + claves de `qt-config.ini`, excepto `[UI]`), aplica los ajustes globales del catálogo de opciones y encima los overrides de `custom\<TITLE_ID>.ini`, forzando `clave\default=false` en cada clave tocada y `fullscreen=true` / `fullscreen_mode=1` cuando `launch_fullscreen` está activo; escribe `%APPDATA%\romaslator\cache\romaslator-core.ini`. Después lanza el núcleo con `-c <ini> -g <juego> -f` más `-u` y `-d` según CLI. `poll_core()` detecta la salida del hijo, reescribe el título de la ventana del juego con `retitle_core_window` (`Romaslator — <título>`, sin marcas de terceros) y `stop()` mata el proceso y su árbol (`taskkill /F /T` en Windows, `kill` en Unix); la ventana de Romaslator se oculta durante la partida y se restaura al terminar. Si no hay núcleo o falla la generación del INI, la sesión pasa a `Error` y lo registra en el log.
+`EmulationSession::start` resuelve el núcleo con `core_bridge::find_core`: primero `cfg.core_executable`, luego `ROMASLATOR_CORE`, `romaslator-core.exe` junto al ejecutable, `~\Games\Switch\romaslator-core.exe`, `C:\Games\Switch\romaslator-core.exe` y las rutas de Program Files / LOCALAPPDATA. `core_bridge::write_core_config` parte de la configuración efectiva del perfil heredado (INI de entrada fusionado, excepto `[UI]`), aplica los ajustes globales del catálogo de opciones y encima los overrides de `custom\<TITLE_ID>.ini`, forzando `clave\default=false` en cada clave tocada; deja `fullscreen_mode=0` y `[UI] fullscreen=false` para que el núcleo no reafirme su estado de ventana al cambiar `GWL_STYLE`, y aplica `apply_audio_settings` al final (`output_engine=1` Cubeb, `output_device=auto`, `volume` del perfil, `audio_muted=false`, `muteWhenInBackground=false`, `sound_index=1`) para que nada pueda silenciar el juego. Escribe `%LOCALAPPDATA%\romaslator\cache\romaslator-core.ini`. Después lanza el núcleo con `-c <ini> -g <juego>` más `-u` y `-d` según CLI, con `CREATE_NO_WINDOW` y `Stdio::null()`, sin `-f`.
 
-La biblioteca carga las carátulas desde `%APPDATA%\romaslator\artwork` y desde la caché de arte del perfil heredado, y el panel de detalles muestra el banner ancho cacheado (`artwork\banner\<TITLE_ID>.jpg|png`) o el de `artwork\hero`.
+`retitle_core_window` lee el título original para extraer FPS (`LAST_CORE_FPS`) y lo reescribe a `Romaslator — <título>`, sin marcas de terceros. `ensure_game_maximized` maximiza reintentando `ShowWindow(3)` hasta `IsZoomed`; `toggle_game_fullscreen` alterna `ShowWindow(3)` / `ShowWindow(9)` con `SetWindowPos(..., SWP_NOSENDCHANGING)` para evitar que el núcleo reafirme su geometría; `F11Watcher` reparte F11, Ctrl+F11, Ctrl+M, Ctrl+− y Ctrl++ con foco en la barra. El botón *Volver al menú* y Esc restauran la ventana de Romaslator con la biblioteca cargada. `src/audio.rs` ajusta volumen y mute en vivo sobre la sesión WASAPI del PID del núcleo, y enumera los dispositivos de salida; `apply_live_audio` sincroniza sesión, INI y perfil persistente. `stop()` mata el proceso y su árbol (`taskkill /F /T` en Windows, `kill` en Unix). Si no hay núcleo o falla la generación del INI, la sesión pasa a `Error` y lo registra en el log.
+
+La biblioteca carga iconos verticales desde `%LOCALAPPDATA%\romaslator\artwork` y los banners anchos desde `artwork/banner`, `artwork/hero` o `artwork/custom/<TITLE_ID>/banner.*`. `BannerEngine::select_path` bloquea la rotación automática al banner del juego seleccionado y lo difumina al cambiar de selección.
 
 ## Límites y fail-closed
 

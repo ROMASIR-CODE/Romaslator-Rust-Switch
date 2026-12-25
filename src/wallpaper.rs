@@ -2,6 +2,8 @@
 //! backgrounds, with live adjustment controls (opacity, blur, brightness, zoom,
 //! pan, tint, parallax, fit, animation speed).
 
+use crate::banner::BannerEngine;
+use crate::config::BannerConfig;
 use crate::html_wallpaper::render_html_wallpaper;
 use crate::theme::Rgb;
 use image::{imageops::{resize, FilterType}, GenericImageView, Rgba, RgbaImage};
@@ -25,6 +27,7 @@ pub enum WallpaperKind {
     Image,
     Gif,
     Html,
+    Banners,
     None,
 }
 
@@ -36,6 +39,7 @@ impl WallpaperKind {
             Self::Image => "Imagen (PNG / JPG / WebP / BMP)",
             Self::Gif => "GIF animado",
             Self::Html => "HTML / CSS",
+            Self::Banners => "Banners de juegos (negro mate · difuminado)",
             Self::None => "Sin fondo",
         }
     }
@@ -128,6 +132,8 @@ pub struct WallpaperEngine {
     last_error: Option<String>,
     last_reload: Instant,
     source_mtime: Option<SystemTime>,
+    pub banners: BannerEngine,
+    pub banner_config: BannerConfig,
 }
 
 impl Default for WallpaperEngine {
@@ -149,6 +155,8 @@ impl WallpaperEngine {
             last_error: None,
             last_reload: Instant::now() - std::time::Duration::from_secs(10),
             source_mtime: None,
+            banners: BannerEngine::new(),
+            banner_config: BannerConfig::default(),
         }
     }
 
@@ -161,6 +169,7 @@ impl WallpaperEngine {
         self.gif_frames.clear();
         self.gif_delays.clear();
         self.last_reload = Instant::now() - std::time::Duration::from_secs(10);
+        self.banners.invalidate();
     }
 
     pub fn paint(
@@ -311,12 +320,40 @@ impl WallpaperEngine {
                 egui::Color32::WHITE,
             );
         }
+
+    }
+
+    /// Lock the banner strip to the artwork of the currently selected game.
+    pub fn select_banner(&mut self, path: Option<PathBuf>) {
+        self.banners.select_path(path);
+    }
+
+    /// Paint the inset banner window on its own background layer inside a
+    /// reserved strip of the screen, behind every menu and option widget.
+    pub fn paint_banner_window(
+        &mut self,
+        ctx: &egui::Context,
+        rect: egui::Rect,
+        cfg: &WallpaperConfig,
+        dt: f32,
+    ) {
+        if !self.banner_config.enabled || !self.banner_config.show_in_library {
+            return;
+        }
+        if cfg.kind != WallpaperKind::Banners && !self.banner_config.show_in_any_wallpaper {
+            return;
+        }
+        // Background layer keeps the banner behind the menu bar, options,
+        // popups and modals while still sitting above the base wallpaper.
+        let layer = egui::LayerId::new(egui::Order::Background, egui::Id::NULL.with("romaslator_banner_window"));
+        self.banners.paint(ctx, rect, &self.banner_config, &cfg.adjust, dt, layer);
     }
 
     fn load_source(&mut self, cfg: &WallpaperConfig, target: (u32, u32)) -> Result<RgbaImage, String> {
         match cfg.kind {
             WallpaperKind::Pine => Ok(render_pine(8, 8)),
             WallpaperKind::Forest => Ok(render_forest(target.0, target.1, 0.0)),
+            WallpaperKind::Banners => Ok(render_pine(8, 8)),
             WallpaperKind::None => Ok(RgbaImage::new(target.0, target.1)),
             WallpaperKind::Image | WallpaperKind::Gif | WallpaperKind::Html => {
                 let path = cfg.path.as_ref().ok_or_else(|| "No se seleccionó archivo de fondo".to_owned())?;
@@ -383,7 +420,7 @@ fn fit_dimensions(w: u32, h: u32, max_w: u32, max_h: u32) -> (u32, u32) {
     (((w as f32 * scale).round() as u32).max(1), ((h as f32 * scale).round() as u32).max(1))
 }
 
-fn to_color_image(img: &RgbaImage) -> egui::ColorImage {
+pub(crate) fn to_color_image(img: &RgbaImage) -> egui::ColorImage {
     let (w, h) = img.dimensions();
     egui::ColorImage::from_rgba_unmultiplied([w as usize, h as usize], img.as_raw())
 }
@@ -394,7 +431,7 @@ fn adjust_image(src: &RgbaImage, a: &WallpaperAdjust) -> RgbaImage {
     out
 }
 
-fn adjust_image_in_place(out: &mut RgbaImage, a: &WallpaperAdjust) {
+pub(crate) fn adjust_image_in_place(out: &mut RgbaImage, a: &WallpaperAdjust) {
     let radius = a.blur.clamp(0.0, 24.0) as i32;
     if radius > 0 {
         *out = box_blur(out, radius.min(10), 2);

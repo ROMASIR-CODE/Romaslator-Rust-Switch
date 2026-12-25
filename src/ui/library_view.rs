@@ -3,6 +3,7 @@
 
 use super::{LibraryView, RomaslatorApp};
 use crate::emulation::legacy_save_dir;
+use crate::icons::{self, Icon};
 use eframe::egui;
 use std::collections::HashMap;
 
@@ -40,7 +41,7 @@ impl RomaslatorApp {
             return;
         }
 
-        let grid_height = (ui.available_height() - 220.0).max(220.0);
+        let grid_height = (ui.available_height() - 175.0).max(180.0);
         egui::ScrollArea::vertical()
             .id_salt("romaslator_game_grid")
             .max_height(grid_height)
@@ -56,11 +57,11 @@ impl RomaslatorApp {
 
     fn draw_library_grid(&mut self, ui: &mut egui::Ui, ids: &[usize]) {
         let p = self.active_palette().clone();
-        let card_w = (150.0 * self.cover_scale).clamp(96.0, 280.0);
+        let card_w = (128.0 * self.cover_scale).clamp(88.0, 240.0);
         let cover_h = card_w * 1.5;
-        let label_h = 52.0;
-        let cell_w = card_w + 14.0;
-        let cell_h = cover_h + label_h + 14.0;
+        let label_h = 40.0;
+        let cell_w = card_w + 10.0;
+        let cell_h = cover_h + label_h + 10.0;
         let cols = ((ui.available_width() / cell_w).floor().max(1.0)) as usize;
 
         for chunk in ids.chunks(cols) {
@@ -267,6 +268,10 @@ impl RomaslatorApp {
                 ui.close();
             }
             ui.separator();
+            if icons::icon_button(ui, Icon::Palette, "Arte del juego…", accent).clicked() {
+                self.open_game_artwork(idx);
+                ui.close();
+            }
             if icons::icon_button(ui, Icon::Upload, "Enviar informe de compatibilidad", accent).clicked() {
                 self.selected_game = Some(idx);
                 self.show_report_editor = true;
@@ -295,6 +300,9 @@ impl RomaslatorApp {
                 if crate::icons::pill_button(ui, crate::icons::Icon::Play, "Lanzar en pantalla completa", p.glow.color(), 30.0).clicked() {
                     do_launch = true;
                 }
+                if crate::icons::icon_button(ui, crate::icons::Icon::Palette, "Arte del juego…", p.menu_accent.color()).clicked() {
+                    self.open_game_artwork(idx);
+                }
                 if crate::icons::icon_button(ui, crate::icons::Icon::Upload, "Enviar informe de compatibilidad", p.menu_accent.color()).clicked() {
                     self.show_report_editor = true;
                     self.report_notes.clear();
@@ -316,21 +324,6 @@ impl RomaslatorApp {
             game.playtime_minutes
         ));
 
-        if let Some(banner) = banner_texture(ui.ctx(), &mut self.cover_cache, &game.title_id) {
-            let size = banner.resolution_vec2();
-            let max_h = 150.0;
-            let scale = (ui.available_width() / size.x).min(max_h / size.y);
-            let target = egui::vec2(size.x * scale, size.y * scale);
-            let (rect, _) = ui.allocate_exact_size(target, egui::Sense::hover());
-            ui.painter().image(
-                banner.id(),
-                rect,
-                egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)),
-                egui::Color32::WHITE,
-            );
-            ui.add_space(4.0);
-        }
-
         ui.columns(2, |cols| {
             let left = &mut cols[0];
             self.section_title(left, "Add-ons del juego (actualizaciones / DLC / parches)");
@@ -341,7 +334,7 @@ impl RomaslatorApp {
                 for addon in &addons {
                     let enabled = game.per_game.enabled_addons.iter().any(|a| a == addon);
                     let mut checked = enabled;
-                    if left.checkbox(&mut checked, addon).changed() {
+                    if icons::checkbox(left, Icon::FolderSync, &mut checked, addon, p.menu_accent.color()).changed() {
                         if checked {
                             game.per_game.enabled_addons.push(addon.clone());
                         } else {
@@ -364,7 +357,7 @@ impl RomaslatorApp {
                 game.per_game.resolution_scale_override = Some(scale);
                 self.mark_dirty();
             }
-            if right.button("Restablecer escala global").clicked() {
+            if icons::button(right, Icon::Expand, "Restablecer escala global", p.menu_accent.color()).clicked() {
                 game.per_game.resolution_scale_override = None;
                 self.mark_dirty();
             }
@@ -378,12 +371,12 @@ impl RomaslatorApp {
                 game.per_game.notes = notes;
                 self.mark_dirty();
             }
-            if right.button("Abrir carpeta de mods del título").clicked() {
+            if icons::button(right, Icon::FolderOpen, "Abrir carpeta de mods del título", p.menu_accent.color()).clicked() {
                 let dir = self.cfg.paths.mods_dir.join("load").join(&game.title_id);
                 let _ = std::fs::create_dir_all(&dir);
                 let _ = open_in_explorer(&dir);
             }
-            if right.button("Abrir carpeta de guardados").clicked() {
+            if icons::button(right, Icon::FolderOpen, "Abrir carpeta de guardados", p.menu_accent.color()).clicked() {
                 let dir = legacy_save_dir(&game.title_id)
                     .unwrap_or_else(|| self.cfg.paths.saves_dir.join(&game.title_id));
                 let _ = std::fs::create_dir_all(&dir);
@@ -413,42 +406,6 @@ fn cover_texture(
     let (w, h) = img.dimensions();
     let tex = ctx.load_texture(
         format!("cover_{}", game.title_id),
-        egui::ColorImage::from_rgba_unmultiplied([w as usize, h as usize], img.as_raw()),
-        egui::TextureOptions::LINEAR,
-    );
-    cache.insert(key, tex.clone());
-    Some(tex)
-}
-
-/// Load the wide banner cached by the core for a title that is loaded there.
-fn banner_texture(
-    ctx: &egui::Context,
-    cache: &mut HashMap<String, egui::TextureHandle>,
-    title_id: &str,
-) -> Option<egui::TextureHandle> {
-    let key = format!("banner:{title_id}");
-    if let Some(tex) = cache.get(&key) {
-        return Some(tex.clone());
-    }
-    let mut paths = Vec::new();
-    if let Some(lichii) = crate::core_bridge::lichii_profile_dir() {
-        let art = lichii.join("artwork");
-        for ext in ["jpg", "png"] {
-            paths.push(art.join("banner").join(format!("{title_id}.{ext}")));
-            paths.push(art.join("hero").join(format!("{title_id}.{ext}")));
-        }
-    }
-    let local = crate::config::config_dir().join("artwork");
-    for ext in ["jpg", "png"] {
-        paths.push(local.join("banner").join(format!("{title_id}.{ext}")));
-        paths.push(local.join("hero").join(format!("{title_id}.{ext}")));
-    }
-    let path = paths.into_iter().find(|p| p.is_file())?;
-    let bytes = std::fs::read(path).ok()?;
-    let img = image::load_from_memory(&bytes).ok()?.to_rgba8();
-    let (w, h) = img.dimensions();
-    let tex = ctx.load_texture(
-        format!("banner_{title_id}"),
         egui::ColorImage::from_rgba_unmultiplied([w as usize, h as usize], img.as_raw()),
         egui::TextureOptions::LINEAR,
     );

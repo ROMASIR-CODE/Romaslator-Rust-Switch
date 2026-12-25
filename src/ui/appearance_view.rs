@@ -1,6 +1,8 @@
 //! Colour palette editor for the game-selection menu and full wallpaper controls.
 
+use crate::icons::{self, Icon};
 use super::RomaslatorApp;
+use crate::config::UiCustomization;
 use crate::theme::{rgb_field, Palette, Rgb};
 use crate::wallpaper::{WallpaperAdjust, WallpaperConfig, WallpaperFit, WallpaperKind};
 use eframe::egui;
@@ -11,7 +13,7 @@ impl RomaslatorApp {
         ui.horizontal(|ui| {
             ui.label(egui::RichText::new("Colores y fondos").size(22.0).color(p.glow.color()).strong());
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if ui.button("Restaurar pino mate").clicked() {
+                if icons::button(ui, Icon::Restore, "Restaurar pino mate", p.menu_accent.color()).clicked() {
                     self.cfg.theme.palette = Palette::default_pine();
                     self.cfg.theme.preset = "Pino Mate".into();
                     self.cfg.theme.wallpaper = WallpaperConfig::default();
@@ -20,7 +22,7 @@ impl RomaslatorApp {
                     self.mark_dirty();
                     self.status_message = "Tema pino mate restaurado".into();
                 }
-                if ui.button("Guardar ahora").clicked() {
+                if icons::button(ui, Icon::Save, "Guardar ahora", p.menu_accent.color()).clicked() {
                     self.save_now();
                     self.status_message = "Apariencia guardada".into();
                 }
@@ -40,6 +42,10 @@ impl RomaslatorApp {
             changed |= Self::draw_wallpaper_controls_static(&mut cols[1], &p, &mut wp);
         });
 
+        ui.add_space(10.0);
+        let mut cust = self.cfg.customization.clone();
+        changed |= Self::draw_banner_and_bar_static(ui, &p, &mut cust, &mut wp);
+
         if changed {
             self.cfg.theme.palette = pal;
             self.cfg.theme.wallpaper = wp;
@@ -51,6 +57,46 @@ impl RomaslatorApp {
             self.apply_theme(ui.ctx());
             self.mark_dirty();
         }
+        self.cfg.customization = cust;
+        self.wallpaper_engine.banner_config = self.cfg.customization.banners.clone();
+        self.mark_dirty();
+    }
+
+    fn draw_banner_and_bar_static(
+        ui: &mut egui::Ui,
+        p: &Palette,
+        cust: &mut UiCustomization,
+        wp: &mut WallpaperConfig,
+    ) -> bool {
+        let mut changed = false;
+        RomaslatorApp::header_card_static(ui, p, "Banners de juegos y barra de emulación",
+            "Faja negro mate con transición difuminada y barra superior sobre el juego.");
+        let b = &mut cust.banners;
+        icons::checkbox(ui, Icon::Game, &mut b.enabled, "Mostrar banners de juegos instalados", p.menu_accent.color());
+        ui.add(egui::Slider::new(&mut b.interval_seconds, 1.5..=30.0).text("Segundos por banner"));
+        ui.add(egui::Slider::new(&mut b.crossfade_seconds, 0.2..=5.0).text("Difuminado de transición (s)"));
+        icons::checkbox(ui, Icon::Library, &mut b.show_in_library, "Mostrar banner del juego sobre la biblioteca", p.menu_accent.color());
+        cust.artwork.show_library_banner = b.show_in_library;
+        ui.add(egui::Slider::new(&mut b.banner_height, 140.0..=480.0).text("Altura del hueco (px)"));
+        cust.artwork.banner_height = b.banner_height;
+        ui.add(egui::Slider::new(&mut b.inset, 0.0..=100.0).text("Margen del hueco en el fondo"));
+        ui.add(egui::Slider::new(&mut b.blur, 0.0..=20.0).text("Desenfoque del banner"));
+        ui.add(egui::Slider::new(&mut b.dim, 0.0..=0.7).text("Atenuado del banner"));
+        icons::checkbox(ui, Icon::Palette, &mut b.show_in_any_wallpaper, "Abrir el hueco sobre cualquier fondo", p.menu_accent.color());
+        ui.horizontal(|ui| {
+            if icons::button(ui, Icon::Palette, "Abrir hueco de banners en el fondo", p.menu_accent.color()).clicked() {
+                wp.kind = WallpaperKind::Banners;
+                changed = true;
+            }
+            ui.label(egui::RichText::new("El fondo sigue visible alrededor").small().color(p.muted_text.color()));
+        });
+        ui.separator();
+        RomaslatorApp::section_title_static(ui, p, "Barra superior sobre el juego");
+        icons::checkbox(ui, Icon::Display, &mut cust.show_game_bar, "Mostrar barra de emulación (F11 / Volver al menú)", p.menu_accent.color());
+        ui.add(egui::Slider::new(&mut cust.bar_height, 30.0..=64.0).text("Altura de la barra (px)"));
+        ui.label(egui::RichText::new("F11 alterna pantalla completa · Ctrl+F11 oculta la barra · Esc vuelve al menú con la biblioteca cargada.")
+            .small().color(p.muted_text.color()));
+        changed
     }
 
     fn draw_palette_editor_static(
@@ -67,7 +113,7 @@ impl RomaslatorApp {
         ui.horizontal_wrapped(|ui| {
             for candidate in Palette::presets() {
                 let selected = *preset == candidate.name;
-                if ui.selectable_label(selected, &candidate.name).clicked() {
+                if icons::selectable_label(ui, Icon::Palette, selected, &candidate.name, p.menu_accent.color(), p.glow.color()).clicked() {
                     *preset = candidate.name.clone();
                     *pal = candidate;
                     changed = true;
@@ -88,8 +134,8 @@ impl RomaslatorApp {
         changed |= rgb_field(ui, "Resplandor         ", &mut pal.glow);
         ui.separator();
         changed |= ui.add(egui::Slider::new(radius, 0.0..=24.0).text("Redondeo de tarjetas")).changed();
-        changed |= ui.checkbox(header_glow, "Resplandor en cabeceras").changed();
-        changed |= ui.checkbox(dim_cards, "Atenuar tarjetas inactivas").changed();
+        changed |= icons::checkbox(ui, Icon::Contrast, header_glow, "Resplandor en cabeceras", p.menu_accent.color()).changed();
+        changed |= icons::checkbox(ui, Icon::Contrast, dim_cards, "Atenuar tarjetas inactivas", p.menu_accent.color()).changed();
         let mut rgb = [pal.menu_accent.0, pal.menu_accent.1, pal.menu_accent.2];
         if ui.color_edit_button_srgb(&mut rgb).changed() {
             pal.menu_accent = Rgb(rgb[0], rgb[1], rgb[2]);
@@ -107,8 +153,8 @@ impl RomaslatorApp {
             .selected_text(wp.kind.label())
             .show_ui(ui, |ui| {
                 let mut c = false;
-                for kind in [WallpaperKind::Pine, WallpaperKind::Forest, WallpaperKind::Image, WallpaperKind::Gif, WallpaperKind::Html, WallpaperKind::None] {
-                    c |= ui.selectable_value(&mut wp.kind, kind, kind.label()).changed();
+                for kind in [WallpaperKind::Pine, WallpaperKind::Forest, WallpaperKind::Image, WallpaperKind::Gif, WallpaperKind::Html, WallpaperKind::Banners, WallpaperKind::None] {
+                    c |= icons::selectable_value(ui, Icon::Palette, &mut wp.kind, kind, kind.label(), p.menu_accent.color(), p.glow.color()).changed();
                 }
                 c
             })
@@ -121,7 +167,7 @@ impl RomaslatorApp {
                     .map(|p| p.file_name().unwrap_or_default().to_string_lossy().to_string())
                     .unwrap_or_else(|| "Ningún archivo seleccionado".into());
                 ui.label(egui::RichText::new(label).small().color(p.muted_text.color()));
-                if ui.button("Elegir archivo…").clicked() {
+                if icons::button(ui, Icon::FolderOpen, "Elegir archivo…", p.menu_accent.color()).clicked() {
                     let mut dialog = rfd::FileDialog::new();
                     match wp.kind {
                         WallpaperKind::Image => {
@@ -141,11 +187,35 @@ impl RomaslatorApp {
                     }
                 }
             });
-            if wp.kind == WallpaperKind::Html && ui.button("Cargar ejemplo HTML del bosque").clicked() {
-                let example = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/wallpaper_forest.html");
-                if example.is_file() {
-                    wp.path = Some(example);
-                    changed = true;
+            if wp.kind == WallpaperKind::Html {
+                let examples = [
+                    ("Bosque de día", "wallpaper_forest.html"),
+                    ("Noche de pinares", "wallpaper_night.html"),
+                    ("Negro mate", "wallpaper_matte.html"),
+                    ("Musgo y roble", "wallpaper_moss.html"),
+                ];
+                let current = wp.path.as_ref().and_then(|p| p.file_name())
+                    .and_then(|n| n.to_str()).unwrap_or("");
+                let mut chosen = examples.iter().find(|(_, f)| *f == current).map(|(n, _)| *n).unwrap_or("Bosque de día");
+                if egui::ComboBox::from_label("Fondo HTML predeterminado")
+                    .selected_text(chosen)
+                    .show_ui(ui, |ui| {
+                        let mut c = false;
+                        for &(name, _) in &examples {
+                            c |= icons::selectable_value(ui, Icon::Palette, &mut chosen, name, name, p.menu_accent.color(), p.glow.color()).changed();
+                        }
+                        c
+                    })
+                    .inner
+                    .unwrap_or(false)
+                {
+                    if let Some((_, file)) = examples.iter().find(|(n, _)| *n == chosen) {
+                        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("assets").join(file);
+                        if path.is_file() {
+                            wp.path = Some(path);
+                            changed = true;
+                        }
+                    }
                 }
             }
         }
@@ -172,16 +242,16 @@ impl RomaslatorApp {
             .show_ui(ui, |ui| {
                 let mut c = false;
                 for fit in [WallpaperFit::Cover, WallpaperFit::Contain, WallpaperFit::Stretch, WallpaperFit::Tile] {
-                    c |= ui.selectable_value(&mut a.fit, fit, fit.label()).changed();
+                    c |= icons::selectable_value(ui, Icon::Palette, &mut a.fit, fit, fit.label(), p.menu_accent.color(), p.glow.color()).changed();
                 }
                 c
             })
             .inner
             .unwrap_or(false);
         if wp.kind == WallpaperKind::Forest {
-            changed |= ui.checkbox(&mut a.animate_forest, "Bosque animado (luz y luciérnagas)").changed();
+            changed |= icons::checkbox(ui, Icon::Palette, &mut a.animate_forest, "Bosque animado (luz y luciérnagas)", p.menu_accent.color()).changed();
         }
-        if ui.button("Restablecer ajustes del fondo").clicked() {
+        if icons::button(ui, Icon::Palette, "Restablecer ajustes del fondo", p.menu_accent.color()).clicked() {
             wp.adjust = WallpaperAdjust::default();
             changed = true;
         }

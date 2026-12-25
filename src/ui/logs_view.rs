@@ -1,5 +1,6 @@
 //! Session log viewer, live emulation telemetry and compatibility report editor.
 
+use crate::icons::{self, Icon};
 use super::RomaslatorApp;
 use crate::emulation::{CompatibilityStatus, host_gpu_name};
 use eframe::egui;
@@ -10,10 +11,10 @@ impl RomaslatorApp {
         ui.horizontal(|ui| {
             ui.label(egui::RichText::new("Registros y sesión").size(22.0).color(p.glow.color()).strong());
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if ui.button("Enviar informe de compatibilidad").clicked() {
+                if icons::button(ui, Icon::Shield, "Enviar informe de compatibilidad", p.menu_accent.color()).clicked() {
                     self.show_report_editor = true;
                 }
-                if ui.button("Limpiar filtro").clicked() {
+                if icons::button(ui, Icon::Clear, "Limpiar filtro", p.menu_accent.color()).clicked() {
                     self.log_filter.clear();
                 }
                 ui.text_edit_singleline(&mut self.log_filter);
@@ -46,7 +47,7 @@ impl RomaslatorApp {
             if let Some(ini) = session.core_config_path.as_ref() {
                 ui.horizontal(|ui| {
                     ui.label(egui::RichText::new(format!("Config: {}", ini.display())).small());
-                    if ui.small_button("Abrir INI").clicked() {
+                    if icons::small_button(ui, Icon::FolderOpen, "Abrir INI", p.menu_accent.color()).clicked() {
                         let _ = super::library_view::open_in_explorer(ini);
                     }
                 });
@@ -105,7 +106,7 @@ impl RomaslatorApp {
         if !tid.is_empty() {
             let path = self.cfg.paths.cache_dir.join(format!("launch_{tid}.json"));
             ui.label(format!("{} · {}", path.display(), if path.is_file() { "generado" } else { "pendiente" }));
-            if ui.button("Abrir carpeta de caché").clicked() {
+            if icons::button(ui, Icon::FolderOpen, "Abrir carpeta de caché", p.menu_accent.color()).clicked() {
                 let _ = super::library_view::open_in_explorer(&self.cfg.paths.cache_dir);
             }
         }
@@ -114,6 +115,7 @@ impl RomaslatorApp {
     pub fn draw_report_editor(&mut self, ctx: &egui::Context) {
         let p = self.active_palette().clone();
         egui::Window::new("Informe de compatibilidad")
+            .order(egui::Order::Foreground)
             .collapsible(false)
             .resizable(false)
             .default_width(520.0)
@@ -153,14 +155,14 @@ impl RomaslatorApp {
                         CompatibilityStatus::Boots,
                         CompatibilityStatus::Crashes,
                     ] {
-                        if ui.selectable_label(self.report_status == status, status.label()).clicked() {
+                        if icons::selectable_label(ui, Icon::Logs, self.report_status == status, status.label(), p.menu_accent.color(), p.glow.color()).clicked() {
                             self.report_status = status;
                         }
                     }
                 });
                 ui.add(egui::TextEdit::multiline(&mut self.report_notes).desired_rows(4).hint_text("Notas: parches usados, zonas problemáticas, rendimiento…"));
                 ui.horizontal(|ui| {
-                    if ui.button("Guardar informe local").clicked() {
+                    if icons::button(ui, Icon::Save, "Guardar informe local", p.menu_accent.color()).clicked() {
                         let report = match self.session.as_ref() {
                             Some(s) => {
                                 let mut r = s.compatibility_report();
@@ -206,7 +208,7 @@ impl RomaslatorApp {
                         }
                         self.show_report_editor = false;
                     }
-                    if ui.button("Cancelar").clicked() {
+                    if icons::button(ui, Icon::Close, "Cancelar", p.menu_accent.color()).clicked() {
                         self.show_report_editor = false;
                     }
                 });

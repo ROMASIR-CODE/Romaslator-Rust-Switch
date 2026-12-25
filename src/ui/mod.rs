@@ -3,6 +3,9 @@
 
 pub mod advanced_graphics;
 pub mod appearance_view;
+pub mod benchmark_view;
+pub mod game_bar;
+pub mod game_artwork_view;
 pub mod import_view;
 pub mod library_view;
 pub mod amiibo_view;
@@ -12,13 +15,18 @@ pub mod mod_store_view;
 pub mod options_view;
 pub mod system_view;
 
+use crate::artwork::ArtworkWorker;
+use crate::benchmark::BenchmarkComparison;
 use crate::config::AppConfig;
+use crate::core_bridge::F11Watcher;
 use crate::emulation::{CliArgs, CompatibilityStatus, EmulationSession, LogLine, SessionState};
 use crate::import::{DetectedProfile, ImportMode, ImportState};
 use crate::library::Library;
 use crate::mod_store::ModStore;
 use crate::theme::{Palette, Rgb};
 use crate::wallpaper::WallpaperEngine;
+use benchmark_view::BenchmarkJob;
+use game_artwork_view::ArtworkDialogState;
 use eframe::egui;
 use std::collections::HashMap;
 use std::time::Duration;
@@ -34,6 +42,7 @@ pub enum AppTab {
     System,
     Import,
     Logs,
+    Benchmark,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -59,7 +68,7 @@ impl LibraryFilter {
     }
 }
 
-pub const OPTION_TABS: [AppTab; 8] = [
+pub const OPTION_TABS: [AppTab; 9] = [
     AppTab::Options,
     AppTab::Amiibo,
     AppTab::AdvancedGraphics,
@@ -68,6 +77,7 @@ pub const OPTION_TABS: [AppTab; 8] = [
     AppTab::System,
     AppTab::Import,
     AppTab::Logs,
+    AppTab::Benchmark,
 ];
 
 impl AppTab {
@@ -82,6 +92,7 @@ impl AppTab {
             Self::System => "Sistema y controles",
             Self::Import => "Importar perfil",
             Self::Logs => "Registros y sesión",
+            Self::Benchmark => "Benchmark",
         }
     }
 
@@ -99,6 +110,8 @@ pub struct RomaslatorApp {
     pub tab: AppTab,
     pub search: String,
     pub selected_game: Option<usize>,
+    pub selected_banner_for: Option<usize>,
+    pub selected_banner_path: Option<std::path::PathBuf>,
     pub status_message: String,
     pub show_import_wizard: bool,
     pub detected_profiles: Vec<DetectedProfile>,
@@ -130,6 +143,19 @@ pub struct RomaslatorApp {
     pub amiibo_selected: Option<String>,
     pub window_hidden_for_game: bool,
     pub ctx: egui::Context,
+    pub game_bar_mode: bool,
+    pub bar_visible: bool,
+    pub f11_watcher: Option<F11Watcher>,
+    pub game_rect: Option<[f32; 4]>,
+    pub menu_size: Option<egui::Vec2>,
+    pub benchmark_job: Option<BenchmarkJob>,
+    pub benchmark_last: Option<BenchmarkComparison>,
+    pub benchmark_error: Option<String>,
+    pub benchmark_duration: f32,
+    pub artwork_worker: ArtworkWorker,
+    pub artwork_state: ArtworkDialogState,
+    pub audio_devices: Vec<String>,
+    pub audio_apply_deadline: Option<std::time::Instant>,
 }
 
 impl RomaslatorApp {
@@ -137,6 +163,7 @@ impl RomaslatorApp {
         if let Some(path) = config_path {
             crate::config::set_config_override(path);
         }
+        let _ = crate::artwork::seed_chosen_from_profile();
         let mut cfg = AppConfig::load();
         cfg.sync_core_options();
         cfg.ensure_directories();
@@ -146,6 +173,8 @@ impl RomaslatorApp {
         let mut library = Library::load();
         let scanned = library.scan_roots(&cfg.library_roots);
         let _ = library.save();
+        let mut wallpaper_engine = WallpaperEngine::new();
+        wallpaper_engine.banner_config = cfg.customization.banners.clone();
         let mod_store = ModStore::new(cfg.paths.mods_dir.clone());
         let import_state = ImportState::load();
         let detected_profiles = crate::import::detect_profiles(None);
@@ -157,11 +186,13 @@ impl RomaslatorApp {
             cfg,
             library,
             mod_store,
-            wallpaper_engine: WallpaperEngine::new(),
+            wallpaper_engine,
             session: None,
             tab: AppTab::Library,
             search: String::new(),
             selected_game: None,
+            selected_banner_for: None,
+            selected_banner_path: None,
             status_message: match adopted {
                 Some(ref rec) => format!(
                     "Perfil importado · {} archivos · {} juegos indexados",
@@ -199,6 +230,19 @@ impl RomaslatorApp {
             amiibo_selected: None,
             window_hidden_for_game: false,
             ctx: cc.egui_ctx.clone(),
+            game_bar_mode: false,
+            bar_visible: true,
+            f11_watcher: None,
+            game_rect: None,
+            menu_size: None,
+            benchmark_job: None,
+            benchmark_last: None,
+            benchmark_error: None,
+            benchmark_duration: 6.0,
+            artwork_worker: ArtworkWorker::new(),
+            artwork_state: ArtworkDialogState::default(),
+            audio_devices: crate::audio::output_devices(),
+            audio_apply_deadline: None,
         };
         app.push_log(LogLine::info("Romaslator inicializado"));
         if let Some(rec) = adopted {
@@ -217,6 +261,64 @@ impl RomaslatorApp {
             // Bootstrap log stored in the status line until a session exists.
             self.status_message = line.format();
         }
+    }
+
+    /// Synchronise the owned audio keys into the live WASAPI session, the
+    /// running core's INI and the persistent profile.
+    pub fn apply_live_audio(&mut self) {
+        self.cfg.sync_core_options();
+        let audio = self.cfg.system.clone();
+        if let Some(session) = self.session.as_mut() {
+            session.settings.audio = audio.clone();
+            session.settings.audio_volume = audio.audio_volume;
+            if let Some(pid) = session.external_pid {
+                if crate::audio::set_process_volume(
+                    pid,
+                    audio.audio_volume * 100.0,
+                    audio.effective_audio_muted(),
+                ) {
+                    self.audio_apply_deadline = None;
+                }
+            }
+            if let Some(path) = session.core_config_path.clone() {
+                if let Ok(text) = std::fs::read_to_string(&path) {
+                    let mut lines: Vec<String> = text
+                        .lines()
+                        .map(|l| l.trim_end_matches('\r').to_owned())
+                        .collect();
+                    crate::core_bridge::apply_audio_settings(&mut lines, &audio);
+                    let _ = std::fs::write(&path, lines.join("\r\n") + "\r\n");
+                }
+            }
+        }
+        self.mark_dirty();
+    }
+
+    pub fn toggle_audio_mute(&mut self) {
+        self.cfg.system.audio_muted = !self.cfg.system.audio_muted;
+        if !self.cfg.system.audio_muted && self.cfg.system.audio_volume <= 0.0 {
+            self.cfg.system.audio_volume = 1.0;
+        }
+        self.apply_live_audio();
+        self.status_message = if self.cfg.system.effective_audio_muted() {
+            "Audio del juego silenciado".into()
+        } else {
+            format!("Audio del juego · {:.0}%", self.cfg.system.audio_volume * 100.0)
+        };
+    }
+
+    pub fn adjust_audio(&mut self, percent: i32) {
+        let level = ((self.cfg.system.audio_volume * 100.0).round() as i32 + percent).clamp(0, 100);
+        self.cfg.system.audio_volume = level as f32 / 100.0;
+        if level > 0 {
+            self.cfg.system.audio_muted = false;
+        }
+        self.apply_live_audio();
+        self.status_message = format!("Volumen del juego: {level}%");
+    }
+
+    pub fn refresh_audio_devices(&mut self) {
+        self.audio_devices = crate::audio::output_devices();
     }
 
     pub fn mark_dirty(&mut self) {
@@ -283,34 +385,62 @@ impl RomaslatorApp {
         ids
     }
 
+    /// Re-evaluate the selected game's wide artwork and lock the banner strip to it.
+    pub fn refresh_selected_banner(&mut self) {
+        self.selected_banner_for = self.selected_game;
+        self.selected_banner_path = self.selected_game
+            .and_then(|i| self.library.games.get(i))
+            .and_then(|g| g.banner_path());
+        self.wallpaper_engine.select_banner(self.selected_banner_path.clone());
+    }
+
     pub fn launch_selected(&mut self) {
         let Some(idx) = self.selected_game else {
             self.status_message = "Selecciona un juego de la biblioteca antes de lanzar".into();
             return;
         };
         let Some(game) = self.library.games.get(idx).cloned() else { return };
+        // Spawn the core first: every non-essential disk write happens after
+        // the game process is already booting.
         let mods = self.mod_store.effective_paths(&game.title_id);
-        let mut session = EmulationSession::start(game, &self.cfg, mods, &self.cli_args);
-        if self.cfg.system.auto_load_saves {
-            let _ = session.load_state(0, &self.cfg);
-        }
+        let session = EmulationSession::start(game, &self.cfg, mods, &self.cli_args);
         let title = session.game.title.clone();
+        let use_bar = self.cfg.customization.show_game_bar && session.state == SessionState::Running;
+        let hide = !use_bar && session.settings.hide_window_on_launch && session.state == SessionState::Running;
+        self.session = Some(session);
+        if use_bar {
+            crate::core_bridge::mark_launched_fullscreen();
+            self.game_bar_mode = true;
+            self.bar_visible = true;
+            self.f11_watcher = crate::core_bridge::F11Watcher::install();
+            self.sync_bar_viewport();
+        } else if hide {
+            self.ctx.send_viewport_cmd(egui::ViewportCommand::Visible(false));
+            self.window_hidden_for_game = true;
+        }
+        // The core's WASAPI session appears a few seconds after boot; retry the
+        // live volume/mute until the process is registered with the audio engine.
+        self.audio_apply_deadline = Some(std::time::Instant::now() + Duration::from_secs(8));
+        if self.cfg.system.auto_load_saves {
+            if let Some(s) = self.session.as_mut() {
+                let _ = s.load_state(0, &self.cfg);
+            }
+        }
         if let Some(entry) = self.library.games.get_mut(idx) {
             entry.last_played = Some(chrono::Utc::now());
         }
         let _ = self.library.save();
         self.status_message = format!("Lanzado en pantalla completa: {title}");
-        let hide = session.settings.hide_window_on_launch && session.state == SessionState::Running;
-        self.session = Some(session);
-        if hide {
-            self.ctx.send_viewport_cmd(egui::ViewportCommand::Visible(false));
-            self.window_hidden_for_game = true;
-        }
     }
 
     /// Restore the Romaslator window as soon as the game process exits.
     fn sync_game_window(&mut self) {
         let running = self.session.as_ref().is_some_and(EmulationSession::core_running);
+        if !running && self.game_bar_mode {
+            self.game_bar_mode = false;
+            self.f11_watcher = None;
+            self.sync_menu_viewport();
+        }
         if !running && self.window_hidden_for_game {
             self.ctx.send_viewport_cmd(egui::ViewportCommand::Visible(true));
             self.ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
@@ -334,12 +464,12 @@ impl RomaslatorApp {
         egui::Frame::default()
             .fill(p.panel_bg.alpha(215))
             .stroke(egui::Stroke::new(1.0, p.border.alpha(180)))
-            .corner_radius(egui::CornerRadius::same(10))
-            .inner_margin(egui::Margin::symmetric(14, 10))
+            .corner_radius(egui::CornerRadius::same(8))
+            .inner_margin(egui::Margin::symmetric(10, 7))
             .show(ui, |ui| {
-                ui.label(egui::RichText::new(title).size(18.0).color(p.glow.color()).strong());
+                ui.label(egui::RichText::new(title).size(16.0).color(p.glow.color()).strong());
                 if !subtitle.is_empty() {
-                    ui.label(egui::RichText::new(subtitle).size(12.0).color(p.muted_text.color()));
+                    ui.label(egui::RichText::new(subtitle).size(11.0).color(p.muted_text.color()));
                 }
             });
     }
@@ -349,12 +479,16 @@ impl RomaslatorApp {
     }
 
     pub fn section_title_static(ui: &mut egui::Ui, p: &crate::theme::Palette, title: &str) {
-        ui.label(egui::RichText::new(title).size(15.0).color(p.menu_accent.color()).strong());
+        ui.label(egui::RichText::new(title).size(13.0).color(p.menu_accent.color()).strong());
         ui.separator();
     }
 
     /// Exit the current modal or options section, one level at a time.
     pub fn go_back(&mut self) {
+        if self.artwork_state.open {
+            self.artwork_state.close();
+            return;
+        }
         if self.show_report_editor {
             self.show_report_editor = false;
             return;
@@ -421,6 +555,14 @@ impl RomaslatorApp {
 }
 
 impl eframe::App for RomaslatorApp {
+    fn clear_color(&self, _visuals: &egui::Visuals) -> [f32; 4] {
+        if self.game_bar_mode {
+            [0.0, 0.0, 0.0, 0.0]
+        } else {
+            self.cfg.theme.palette.window_bg.alpha(232).to_normalized_gamma_f32()
+        }
+    }
+
     fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         let dt = self.frame_watch.elapsed().as_secs_f32().clamp(0.001, 0.25);
         self.frame_watch = std::time::Instant::now();
@@ -439,14 +581,80 @@ impl eframe::App for RomaslatorApp {
             ctx.request_repaint_after(Duration::from_millis(250));
         }
         self.sync_game_window();
+        if self.game_bar_mode {
+            let pid = self.session.as_ref().and_then(|s| s.external_pid);
+            if let Some(rect) = pid.and_then(crate::core_bridge::ensure_game_maximized) {
+                self.game_rect = Some(rect);
+                self.sync_bar_viewport();
+            }
+            let rect = pid.and_then(crate::core_bridge::game_window_rect);
+            if rect.is_some() && rect != self.game_rect {
+                self.sync_bar_viewport();
+            }
+            if let Some(deadline) = self.audio_apply_deadline {
+                if std::time::Instant::now() > deadline {
+                    self.audio_apply_deadline = None;
+                } else if let Some(pid) = pid {
+                    let level = self.cfg.system.audio_volume * 100.0;
+                    let muted = self.cfg.system.effective_audio_muted();
+                    if crate::audio::set_process_volume(pid, level, muted) {
+                        self.audio_apply_deadline = None;
+                    }
+                }
+            }
+        }
+        self.poll_benchmark();
+        self.poll_artwork_worker();
+        if !self.game_bar_mode {
+            let b = &self.cfg.customization.banners;
+            if self.wallpaper_engine.banner_config.enabled != b.enabled
+                || self.wallpaper_engine.banner_config.banner_height != b.banner_height
+            {
+                self.wallpaper_engine.banner_config = b.clone();
+            }
+        }
+
+        // Fullscreen and bar hotkeys arrive from the global hook even while the
+        // game owns the keyboard, including after the bar loses focus.
+        let hotkeys: Vec<_> = self.f11_watcher.as_ref()
+            .map(|w| w.events.try_iter().collect())
+            .unwrap_or_default();
+        for hotkey in hotkeys {
+            match hotkey {
+                crate::core_bridge::Hotkey::Fullscreen => self.toggle_game_fullscreen(),
+                crate::core_bridge::Hotkey::Bar => {
+                    self.bar_visible = !self.bar_visible;
+                }
+                crate::core_bridge::Hotkey::Mute => self.toggle_audio_mute(),
+                crate::core_bridge::Hotkey::VolumeUp => self.adjust_audio(5),
+                crate::core_bridge::Hotkey::VolumeDown => self.adjust_audio(-5),
+            }
+        }
+        let (esc, f11) = ctx.input(|i| {
+            (
+                i.key_pressed(egui::Key::Escape),
+                i.key_pressed(egui::Key::F11),
+            )
+        });
+        if f11 && self.game_bar_mode && self.f11_watcher.is_none() {
+            self.toggle_game_fullscreen();
+        }
+        if esc && self.game_bar_mode {
+            self.return_to_menu(None);
+            return;
+        }
         if self.cfg.theme.wallpaper.kind == crate::wallpaper::WallpaperKind::Gif {
+            ctx.request_repaint_after(Duration::from_millis(66));
+        } else if self.cfg.theme.wallpaper.kind == crate::wallpaper::WallpaperKind::Banners
+            || (self.cfg.customization.banners.enabled && self.cfg.customization.artwork.show_library_banner)
+        {
             ctx.request_repaint_after(Duration::from_millis(66));
         } else if self.cfg.theme.wallpaper.kind == crate::wallpaper::WallpaperKind::Forest
             && self.cfg.theme.wallpaper.adjust.animate_forest
         {
             ctx.request_repaint_after(Duration::from_millis(250));
         }
-        if self.needs_save && self.last_config_save.map(|t| t.elapsed() > Duration::from_secs(2)).unwrap_or(false) {
+        if self.needs_save && self.last_config_save.map(|t| t.elapsed() > Duration::from_secs(2)).unwrap_or(true) {
             self.save_now();
         }
         if self.last_autosave.map(|t| t.elapsed() > Duration::from_secs(30)).unwrap_or(true) {
@@ -482,9 +690,17 @@ impl eframe::App for RomaslatorApp {
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        if self.game_bar_mode {
+            self.draw_game_bar(ui);
+            return;
+        }
         let ctx = ui.ctx().clone();
         let dt = self.wallpaper_dt;
         self.apply_theme(&ctx);
+        let size = ctx.content_rect().size();
+        if size.x > 100.0 && size.y > 100.0 {
+            self.menu_size = Some(size);
+        }
 
         // Keep the wallpaper painted behind every panel.
         let screen = ctx.content_rect();
@@ -492,8 +708,29 @@ impl eframe::App for RomaslatorApp {
         self.wallpaper_engine.paint(&ctx, screen, &self.cfg.theme.wallpaper, dt, pointer);
 
         self.draw_menu_bar(ui);
+        if self.selected_banner_for != self.selected_game {
+            self.refresh_selected_banner();
+        }
 
-        egui::CentralPanel::no_frame().show(ui, |ui| {
+        let band_rect = egui::CentralPanel::no_frame().show(ui, |ui| {
+            let avail = ui.available_rect_before_wrap();
+            let b = &self.cfg.customization.banners;
+            let band_h = if self.cfg.customization.artwork.show_library_banner
+                && b.enabled
+                && b.show_in_library
+                && (self.selected_banner_for.is_none() || self.selected_banner_path.is_some())
+            {
+                let inset = b.inset.clamp(0.0, 120.0);
+                let inset_y = (inset * 0.45).clamp(6.0, 40.0);
+                (b.banner_height.clamp(120.0, 480.0) + 2.0 * inset_y)
+                    .min(avail.height() * 0.40)
+            } else {
+                0.0
+            };
+            let band = egui::Rect::from_min_size(avail.min, egui::vec2(avail.width(), band_h));
+            if band_h > 0.0 {
+                ui.allocate_space(egui::vec2(avail.width(), band_h));
+            }
             self.draw_sidebar(ui);
             self.draw_options_nav(ui);
             match self.tab {
@@ -506,8 +743,15 @@ impl eframe::App for RomaslatorApp {
                 AppTab::System => self.draw_system(ui),
                 AppTab::Import => self.draw_import(ui),
                 AppTab::Logs => self.draw_logs(ui),
+                AppTab::Benchmark => self.draw_benchmark(ui),
             }
-        });
+            band
+        }).inner;
+
+        let wp_cfg = self.cfg.theme.wallpaper.clone();
+        if !self.artwork_state.open && !self.show_import_wizard && !self.show_report_editor {
+            self.wallpaper_engine.paint_banner_window(&ctx, band_rect, &wp_cfg, dt);
+        }
 
         self.draw_status_bar(ui);
 
@@ -516,6 +760,9 @@ impl eframe::App for RomaslatorApp {
         }
         if self.show_report_editor {
             self.draw_report_editor(&ctx);
+        }
+        if self.artwork_state.open {
+            self.draw_game_artwork_modal(&ctx);
         }
     }
 }

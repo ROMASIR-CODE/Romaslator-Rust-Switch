@@ -1,6 +1,6 @@
 # Catálogo de funciones, tipos y constantes
 
-Inventario completo de cada `struct`, `enum`, `const`, `static`, `trait` y función del proyecto, agrupado por archivo. Las firmas son las del código fuente compilado (`cargo test` 16/16).
+Inventario completo de cada `struct`, `enum`, `const`, `static`, `trait` y función del proyecto, agrupado por archivo. Las firmas son las del código fuente compilado (`cargo test` 39/39).
 
 ---
 
@@ -9,11 +9,12 @@ Inventario completo de cada `struct`, `enum`, `const`, `static`, `trait` y funci
 | Símbolo | Firma / tipo | Contrato |
 |---|---|---|
 | `ICON_PNG` | `const &[u8]` | PNG 256×256 embebido desde `assets/romaslator_256.png` para `egui::IconData`. |
-| `main` | `fn main() -> eframe::Result<()>` | Parsea CLI, atiende `-h`/`-v`, inicializa `tracing_subscriber`, construye `NativeOptions` (título, 1280×800, mín 900×600, `-f`, icono), llama `eframe::run_native` y, si hay ruta de juego, lo añade a la biblioteca y lanza `launch_selected`. |
+| `attach_console` | `fn()` (Windows) | Enlaza la consola padre solo para `--version`/`--help`; el arranque normal usa `windows_subsystem = "windows"` y no abre terminal. |
+| `main` | `fn main() -> eframe::Result<()>` | Parsea CLI, atiende `-h`/`-v` con `attach_console`, inicializa `tracing_subscriber`, construye `NativeOptions` con `menu_viewport_size()` adaptada al DPI (mínimo 720×480), icono y título, llama `eframe::run_native` y, si hay ruta de juego, lo añade a la biblioteca y lanza `launch_selected`. |
 
 ## `src/lib.rs`
 
-Declaraciones públicas: `config`, `emulation`, `frameskip`, `html_wallpaper`, `import`, `library`, `mod_store`, `theme`, `ui`, `wallpaper`.
+Declaraciones públicas: `amiibo`, `artwork`, `banner`, `benchmark`, `config`, `core_bridge`, `emulation`, `frameskip`, `html_wallpaper`, `icons`, `import`, `library`, `mod_store`, `options`, `theme`, `ui`, `wallpaper`.
 
 ---
 
@@ -29,10 +30,14 @@ Declaraciones públicas: `config`, `emulation`, `frameskip`, `html_wallpaper`, `
 | `Upscaler` | `enum { None, DLSS, FSR, Bilinear, Nearest }` | `label(self) -> &'static str` devuelve el nombre en interfaz. |
 | `ConsoleMode` | `enum { Switch1, Switch2 }` | `label(self)` → `"Nintendo Switch"` / `"Nintendo Switch 2"`. |
 | `GraphicsConfig` | `struct` | 22 campos: `resolution_scale`, `upscaler`, `frame_generation`, `vsync`, `fps_limit`, `async_shader_compilation`, `pipeline_cache`, `shader_cache`, `texture_filter`, `anisotropic_filtering`, `anti_aliasing`, `gpu_thread_split`, `nx2_boost`, `cpu_thread_count`, `fast_memcpy`, `disable_surface_cache`, `renderer_backend`, `hdr`, `dithering`, `docked_mode`, `show_performance_overlay`, `frameskip: FrameSkipConfig`. Default: FSR, 1.0×, 60 FPS, GPU split y NX2 boost activos, `FrameSkipConfig::default()`. |
-| `SystemConfig` | `struct` | 14 campos: `console_mode`, `region`, `language`, `timezone`, `audio_backend`, `audio_volume`, `sound_speed`, `use_keyboard_controller`, `motion_from_mouse`, `controller_vibration`, `auto_load_saves`, `save_every_minutes`, `check_updates_on_start`, `telemetry_reports`. Default: Switch 2, Europe, Español, Cubeb. |
+| `SystemConfig` | `struct` | 20 campos: los 14 originales más `audio_device`, `audio_muted`, `mute_when_in_background`, `system_sound_index`, `audio_configured`. Única fuente de verdad de las 7 claves propias de audio (`audio_engine_id`, `audio_engine_label`, `effective_audio_muted`, `owns_core_key`, `apply_owned_option`, `owned_option_value`). Default: Switch 2, Europe, Español, motor `Auto` (Cubeb/WASAPI), dispositivo `auto`, volumen `1.0`, sin silencio, tonos del sistema `1`. `migrate_audio` adapta perfiles antiguos con motor nulo o volumen 0. |
 | `ThemeConfig` | `struct` | `preset` (*Pino Mate* por defecto), `palette: Palette`, `wallpaper: WallpaperConfig`, `card_radius`, `show_header_glow`, `dim_inactive_cards`. |
 | `ModStoreConfig` | `struct` | `catalog_url`, `auto_check_updates`, `installed`, `enabled`. |
-| `AppConfig` | `struct` | Raíz: `paths`, `graphics`, `system`, `theme`, `mod_store`, `library_roots`, `favorite_titles`, `accent_override: Option<Rgb>`, `log_level`. |
+| `BannerConfig` | `struct` | `enabled`, `interval_seconds`, `crossfade_seconds`, `banner_height`, `inset`, `blur`, `dim`, `show_in_library`, `show_in_any_wallpaper` y ajustes de color. |
+| `ArtworkConfig` | `struct` | Claves y proxy opcionales para búsqueda en línea, `show_library_banner`, `banner_height` y `allow_online_lookup`. |
+| `UiCustomization` | `struct` | `banners: BannerConfig` y `artwork: ArtworkConfig`. |
+| `AmiiboState` | `struct` | Estado persistente de la bóveda Amiibo. |
+| `AppConfig` | `struct` | Raíz: `paths`, `graphics`, `system`, `theme`, `mod_store`, `library_roots`, `favorite_titles`, `accent_override: Option<Rgb>`, `log_level`, `core_executable`, `launch_fullscreen`, `hide_window_on_launch`, `core_options`, `amiibo`, `customization`. |
 | `AppConfig::config_file` | `pub fn() -> PathBuf` | `--config` o `config_dir()/romaslator.json`. |
 | `AppConfig::load` | `pub fn() -> Self` | Si el JSON está corrupto, copia a `.json.bak` y devuelve `default()`. |
 | `AppConfig::save` | `pub fn(&self) -> Result<(), String>` | Escritura atómica a `.json.tmp` + `rename`. |
@@ -187,12 +192,36 @@ Declaraciones públicas: `config`, `emulation`, `frameskip`, `html_wallpaper`, `
 | Símbolo | Firma / forma | Contrato |
 |---|---|---|
 | `find_core(core_executable)` | `pub fn(Option<&Path>) -> Option<PathBuf>` | Resuelve `cfg.core_executable`, `ROMASLATOR_CORE`, binario junto al ejecutable y rutas de instalación comunes. |
-| `base_config_lines(settings)` | `pub fn(&CoreSettings) -> Vec<String>` | Fusiona `sdl2-config.ini` y las claves efectivas de `qt-config.ini` excepto `[UI]`. |
+| `base_config_lines()` | `pub fn() -> Vec<String>` | Carga el INI efectivo del perfil heredado, excluyendo `[UI]`. |
 | `set_ini_value` / `find_ini_value` | `pub fn(...) -> ...` | Escribe/lee `sección\clave=value` dejando `clave\default=false`. |
-| `apply_title_overrides` | `pub fn(&mut Vec<String>, &Path)` | Aplica `config/custom/<TITLE_ID>.ini` sobre la configuración base. |
-| `write_core_config(settings)` | `pub fn(&CoreSettings) -> Result<PathBuf, String>` | Aplica ajustes globales, catálogo `options::apply_options`, Amiibo y overrides; fuerza `fullscreen=true` y `fullscreen_mode=1` cuando `launch_fullscreen`; escribe `cache/romaslator-core.ini`. |
-| `launch_core(core, settings, ini, cli)` | `pub fn(&Path, &CoreSettings, &Path, &CliArgs) -> Result<Child, String>` | Lanza el núcleo con `-c <ini> -g <juego> -f` más `-u`/`-d` según CLI. |
-| `retitle_core_window(pid, title)` | `pub fn(u32, &str) -> bool` | Enumera ventanas visibles del PID y aplica `SetWindowTextW` (`EnumWindows`/`GetWindowThreadProcessId`/`IsWindowVisible`/`GetWindowTextW`); se re-aplica cada frame porque el núcleo refresca su leyenda de FPS. |
+| `apply_title_overrides` | `pub fn(&mut Vec<String>, &str)` | Aplica `config/custom/<TITLE_ID>.ini` sobre la configuración base. |
+| `apply_audio_settings(lines, audio)` | `pub fn(&mut Vec<String>, &SystemConfig)` | Fija al final de la fusión las 7 claves propias de audio real (`Audio/output_engine`, `output_device`, `input_device`, `volume`, `audio_muted`, `muteWhenInBackground`, `System/sound_index`) para que ningún perfil, catálogo ni override por título pueda silenciar el juego. |
+| `write_core_config(settings)` | `pub fn(&CoreSettings) -> Result<PathBuf, String>` | Aplica ajustes globales, catálogo `options::apply_options`, Amiibo y overrides; fija `fullscreen_mode=0` y `[UI] fullscreen=false` y aplica `apply_audio_settings` al final; escribe `cache/romaslator-core.ini`. |
+| `find_game_hwnd(pid)` | `pub fn(u32) -> Option<isize>` | Enumera ventanas visibles del PID con `GetWindowTextW` sobre un buffer real de 512 `u16`. |
+| `retitle_core_window(pid, title)` | `pub fn(u32, &str) -> bool` | Guarda FPS del título original en `LAST_CORE_FPS` y aplica `SetWindowTextW` (`Romaslator — <título>`) para borrar marcas ajenas. |
+| `core_window_caption`, `parse_caption_fps`, `LAST_CORE_FPS` | `pub fn` / `static` | Lectura y análisis del título del núcleo para telemetría de FPS. |
+| `ensure_game_maximized(pid)` | `pub fn(u32) -> Option<[f32; 4]>` | Reintenta `ShowWindow(3)` hasta `IsZoomed` y devuelve el rectángulo. |
+| `toggle_game_fullscreen(pid)` | `pub fn(u32) -> Option<[f32; 4]>` | Alterna `ShowWindow(3)` / `ShowWindow(9)` con `SetWindowPos(..., SWP_NOSENDCHANGING)` para impedir que el núcleo revierta el estado. |
+| `F11Watcher` | `struct` (Windows) | Hook `WH_KEYBOARD_LL` que reparte `Hotkey::{Fullscreen, Bar, Mute, VolumeUp, VolumeDown}` (F11, Ctrl+F11, Ctrl+M, Ctrl+−, Ctrl++ / pad) por `mpsc::Receiver<Hotkey>` aunque el juego tenga el foco. |
+| `launch_core(core, settings, ini, cli)` | `pub fn(&Path, &CoreSettings, &Path, &CliArgs) -> Result<Child, String>` | Lanza el núcleo con `-c <ini> -g <juego>` más `-u`/`-d` según CLI, `CREATE_NO_WINDOW` y `Stdio::null()`, sin `-f`. |
+
+## `src/audio.rs`
+
+| Símbolo | Firma / tipo | Contrato |
+|---|---|---|
+| `set_process_volume(pid, volume, muted)` | `pub fn(u32, f32, bool) -> bool` | FFI `ole32` sin crates adicionales; localiza la sesión WASAPI del PID del núcleo en el dispositivo de render por defecto y aplica `ISimpleAudioVolume::SetMasterVolume` / `SetMute` en vivo. Devuelve `true` al actualizar al menos una sesión. |
+| `output_devices()` | `pub fn() -> Vec<String>` | Enumera los puntos finales de render activos por `IMMDeviceEnumerator` + `IPropertyStore` (`PKEY_DeviceFriendlyName`), sin duplicados. |
+
+## `src/artwork.rs`, `src/banner.rs`, `src/benchmark.rs`
+
+| Símbolo | Firma / tipo | Contrato |
+|---|---|---|
+| `artwork::ArtworkItem`, `ArtworkWorker` | `struct` | Cliente WinHTTP FFI sin crates adicionales; normaliza el prefijo `/api/v2` sin duplicarlo, cachea respuestas en `artwork/<proveedor>/api/<16hex>.json`, y descarga y decodifica imágenes por worker `mpsc`. |
+| `artwork::custom_dir`, `custom_icon_path`, `custom_banner_path`, `import_local_icon`, `import_local_banner`, `remove_local_icon`, `remove_local_banner`, `refresh_cover_for` | `pub fn` | Importación y retirada local de iconos verticales y banners anchos por `title_id`, con resolución de portada. |
+| `artwork::chosen_game_id`, `remember_game_id`, `seed_chosen_from_profile`, `decode_thumb` | `pub fn` | Asociación persistente `title_id` ↔ identificador de galería y decodificación de miniaturas. |
+| `banner::BannerEngine::select_path`, `activate_preferred`, `rescan`, `paint` | `pub fn` | Fija `preferred_path` al banner del juego seleccionado, desactiva la rotación automática y pinta con difuminado en la capa indicada. |
+| `banner::banner_for_game` | `pub fn(&GameEntry) -> Option<PathBuf>` | Resuelve arte ancho para el banner; los iconos verticales nunca se reciclan como banners. |
+| `benchmark::BenchmarkSample`, `BenchmarkRun`, `BenchmarkComparison`, `run_comparison` | `struct` / `pub fn` | Perfilado y comparación de sesiones leyendo FPS del título del núcleo (`LAST_CORE_FPS`). |
 
 ## `src/emulation.rs`
 
@@ -201,15 +230,15 @@ Declaraciones públicas: `config`, `emulation`, `frameskip`, `html_wallpaper`, `
 | `SessionState` | `enum { Idle, Booting, Running, Paused, Stopped, Error }` | `label(self) -> &'static str`. |
 | `FirmwareStatus` | `struct` | `firmware_dir`, `keys_dir`, `firmware_files`, `prod_keys`, `title.keys`, `console_keys`, `missing`, `ready`. |
 | `inspect_firmware` | `pub fn(cfg: &AppConfig) -> FirmwareStatus` | Lista hasta 256 archivos de firmware, comprueba `prod.keys`/`title.keys` (también `~/.switch`) y `console.keys`, marca `ready` si no faltan firmware ni `prod.keys`. |
-| `CoreSettings` | `struct` | 40 campos que describen por completo un lanzamiento: juego, `title_id`, modo consola, rutas, `mod_paths`, `enabled_addons`, gráficos, audio, región, frame-skip y `debug_port`. |
+| `CoreSettings` | `struct` | Describe por completo un lanzamiento: juego, `title_id`, modo consola, rutas, `mod_paths`, `enabled_addons`, gráficos, región, frame-skip, `core_options`, `amiibo_mount`, `launch_fullscreen` y `debug_port`. |
 | `CoreSettings::from_config` | `pub fn(game: &GameEntry, cfg: &AppConfig, mod_paths: Vec<PathBuf>) -> Self` | Mezcla configuración global + `PerGameSettings` (`resolution_scale_override`, `enabled_addons`) y deriva `frameskip_max_skip` de `effective_max_skip()`. |
-| `CoreSettings::write_descriptor` | `pub fn(&self, dir: &Path) -> Result<PathBuf, String>` | Escribe `dir/launch_<TITLE_ID>.json` con la configuración completa. |
+| `CoreSettings::write_descriptor` | `pub fn(&self, dir: &Path) -> Result<PathBuf, String>` | Escritura opcional de `dir/launch_<TITLE_ID>.json`; `EmulationSession::start` ya no la invoca en el arranque rápido. |
 | `LogLine` | `struct` | `time`, `level`, `message`; `info`, `warn`, `error`, `format()` → `HH:MM:SS [NIVEL] mensaje`. |
 | `CompatibilityStatus` | `enum` (7) | `Perfect`, `Great`, `Playable`, `Intro`, `Menus`, `Boots`, `Crashes`; `label(self)`. |
 | `CompatibilityReport` | `struct` | Esquema 1, título, estado, FPS medios/mínimos, p95, saltos medios, minutos, consola, gráficos, addons, OS, CPU/GPU y notas. |
 | `host_gpu_name` | `pub fn() -> String` | `wmic path win32_VideoController get name` en Windows, `lspci` en Unix, `"Desconocida"` si falla. |
 | `EmulationSession` | `struct` | `game`, `state`, `settings`, `frame_skip: AdaptiveFrameSkip`, `started`, `last_decision`, `fps_ema`, `frame_ms_ema`, `frames_rendered`, `logs`, `saves`, `external_pid`. |
-| `EmulationSession::start` | `pub fn(game: GameEntry, cfg: &AppConfig, mod_paths: Vec<PathBuf>, cli: &CliArgs) -> Self` | Genera descriptor e INI fusionado, lanza el núcleo con `-c <ini> -g <juego> -f` y registra el proceso hijo para `poll_core()`/`stop()`. |
+| `EmulationSession::start` | `pub fn(game: GameEntry, cfg: &AppConfig, mod_paths: Vec<PathBuf>, cli: &CliArgs) -> Self` | Genera el INI fusionado y lanza el núcleo con `-c <ini> -g <juego>` sin `-f` ni descriptor previo, registrando el proceso hijo para `poll_core()`/`stop()`. |
 | `EmulationSession::core_running` | `pub fn(&self) -> bool` | `true` mientras la sesión está en `Running` y el proceso hijo sigue vivo. |
 | `EmulationSession::log` | `pub fn(&mut self, line: LogLine)` | Añade línea con recorte a 2000 (drain de las 500 más antiguas). |
 | `EmulationSession::tick` | `pub fn(&mut self, raw_dt_ms: f32) -> bool` | Avanza un frame mediante `AdaptiveFrameSkip::on_frame`, actualiza `fps_ema` y `frame_ms_ema`, devuelve si se presentó. |
@@ -217,7 +246,7 @@ Declaraciones públicas: `config`, `emulation`, `frameskip`, `html_wallpaper`, `
 | `save_state` | `pub fn(&mut self, slot: u32, cfg: &AppConfig) -> Result<SaveSlot, String>` | Escribe `saves/<TITLE_ID>/slot_NN.json` con tiempo de juego y `learned_skip`. |
 | `load_state` | `pub fn(&mut self, slot: u32, cfg: &AppConfig) -> Result<(), String>` | Valida el JSON de la ranura y registra la carga. |
 | `compatibility_report` | `pub fn(&self) -> CompatibilityReport` | Clasifica `Perfect`/`Great`/`Playable`/`Boots` por `fps_ema` y rellena telemetría de hardware. |
-| `SettingsBridge` | `trait` + `impl for CoreSettings` | `frameskip_mode_config(&self) -> FrameSkipConfig` reconstruye el motor desde el descriptor. |
+| `SettingsBridge` | `trait` + `impl for CoreSettings` | `frameskip_mode_config(&self) -> FrameSkipConfig` reconstruye el motor desde `CoreSettings`. |
 | `CliArgs` | `struct` | `game_path`, `config_path`, `debug_port`, `fullscreen`, `null_render`, `single_core`, `user_index`, `input_profile`, `log_filter`, `show_version`, `show_help`. `parse()` y `from_iter()`. |
 | Tests | 2 | `cli_parses_all_flags`, `core_settings_applies_per_game_overrides`. |
 
@@ -260,19 +289,20 @@ Declaraciones públicas: `config`, `emulation`, `frameskip`, `html_wallpaper`, `
 
 | Símbolo | Firma / tipo | Contrato |
 |---|---|---|
-| `AppTab` | `enum` (7) | `Library`, `AdvancedGraphics`, `Appearance`, `ModStore`, `System`, `Import`, `Logs`; `label(self)`. |
+| `AppTab` | `enum` (10) | `Library`, `Options`, `Amiibo`, `AdvancedGraphics`, `Appearance`, `ModStore`, `System`, `Import`, `Logs`, `Benchmark`; `label(self)`. |
 | `LibraryFilter` | `enum` (3) | `All`, `Favorites`, `Recent`; `label(self) -> &'static str`. |
 | `LibraryView` | `enum` (2) | `Grid`, `List`: portadas 2:3 o filas compactas. |
-| `RomaslatorApp` | `struct` | Estado compartido de la UI (24 campos): `cfg`, `library`, `mod_store`, `wallpaper_engine`, `session`, `tab`, filtros, selección, asistentes, banderas de guardado y `frame_watch`. |
+| `RomaslatorApp` | `struct` | Estado compartido de la UI: `cfg`, `library`, `mod_store`, `wallpaper_engine`, `session`, `tab`, `selected_game`, `selected_banner_for`, `selected_banner_path`, `game_bar_mode`, filtros, asistentes, banderas de guardado y `frame_watch`. |
 | `new` | `pub fn(cc: &eframe::CreationContext<'_>, config_path: Option<PathBuf>) -> Self` | Aplica `--config`, carga y valida estado, escanea biblioteca, aplica paleta, prepara asistente de importación. |
 | `push_log` | `pub fn(&mut self, line: LogLine)` | Añade a la sesión activa o refleja en `status_message`. |
 | `mark_dirty`, `save_now` | `pub fn(&mut self)` | Marcan cambios y persisten config + biblioteca + mods. |
 | `active_palette`, `apply_theme`, `tint_color`, `rgb_from_color` | `pub fn` | Helpers de paleta y conversión de color. |
 | `filtered_games` | `pub fn(&self) -> Vec<usize>` | Índices de juegos que coinciden con `search` por título o `title_id`. |
-| `launch_selected`, `stop_session` | `pub fn(&mut self)` | Inician `EmulationSession::start` con `mod_store.effective_paths` y abrir *Registros*, o detienen la sesión. |
+| `refresh_selected_banner`, `selected_banner_for`, `selected_banner_path` | `pub fn` / campos | Resuelven `GameEntry::banner_path()` del juego seleccionado y fijan el banner en `BannerEngine` crossfadeando al cambiar de juego. |
+| `launch_selected`, `stop_session` | `pub fn(&mut self)` | Inician `EmulationSession::start` con `mod_store.effective_paths` antes de guardar biblioteca e instalar el hook, o detienen la sesión. |
 | `header_card`, `header_card_static`, `section_title`, `section_title_static` | `pub fn` | Tarjetas y títulos de sección con la paleta activa; las variantes `_static` permiten dibujar sin `&self`. |
-| `eframe::App::logic` | `fn(&mut self, ctx, frame)` | Reloj de frames, `session.tick`, repaints de GIF/bosque/sesión, autoguardado a los 2 s y cómputo de tiempo jugado cada 30 s. |
-| `eframe::App::ui` | `fn(&mut self, ui, frame)` | Aplica tema, pinta fondo en `ctx.content_rect()`, barra de menús/toolbar, panel lateral, despacha vista y modales. |
+| `eframe::App::logic` | `fn(&mut self, ctx, frame)` | Reloj de frames, `session.tick`, eventos de `F11Watcher`, `ensure_game_maximized`, repaints, autoguardado y tiempo jugado. |
+| `eframe::App::ui` | `fn(&mut self, ui, frame)` | Aplica tema, pinta fondo y banda del banner en `Order::Background`, barra de menús/toolbar, panel lateral o barra de juego, despacha vista y modales. |
 
 ## Vistas `src/ui/`
 
@@ -296,7 +326,10 @@ Declaraciones públicas: `config`, `emulation`, `frameskip`, `html_wallpaper`, `
 | | `draw_wallpaper_controls_static(ui, p, wp) -> bool` | Selección de tipo y archivo, y todos los ajustes de `WallpaperAdjust`. |
 | `mod_store_view.rs` | `draw_mod_store(&mut self, ui)` | Carga de catálogo JSON, filtros/categorías, instalación ZIP, activado por título, desinstalación y apertura de carpetas. |
 | | `open_url(&str) -> Result<(), String>` | `cmd /C start` / `xdg-open`. |
-| `system_view.rs` | `draw_system(&mut self, ui)` | Consola/región/idioma, audio, controles, rutas editables, raíces de biblioteca, firmware/claves y ranuras 1–8. |
+| `game_bar.rs` | `menu_viewport_size() -> [f32; 2]`, `sync_bar_viewport`, `sync_menu_viewport`, `toggle_game_fullscreen`, `return_to_menu`, `draw_game_bar` | Barra superior sobre el juego, viewport adaptada al DPI, F11 / Ctrl+F11 / Esc y *Volver al menú* con biblioteca cargada. |
+| `game_artwork_view.rs` | `draw_game_artwork(&mut self, ui)` | Modal «Arte del juego»: galería local, pestañas Cuadrícula/Hero/Banner/Icono, búsqueda en línea/API, aplicar/quitar arte e invalidación del banner. |
+| `benchmark_view.rs` | `draw_benchmark(&mut self, ui)` | Vista Rendimiento y comparación de sesiones. |
+| `system_view.rs` | `draw_system(&mut self, ui)` | Consola/región/idioma, controles, rutas editables, raíces de biblioteca, firmware/claves y ranuras 1–8. |
 | `import_view.rs` | `draw_import(&mut self, ui)` | Lista de perfiles detectados, selección de modo y ejecución de `execute_import`. |
 | | `draw_import_wizard(&mut self, ctx)` | Modal de primera ejecución y recuperación de importación interrumpida. |
 | `logs_view.rs` | `draw_logs(&mut self, ui)` | Telemetría de sesión (FPS EMA, EMA ms, p95, saltos, presentados/total, GPU, PID), controles vectoriales y log filtrable. |

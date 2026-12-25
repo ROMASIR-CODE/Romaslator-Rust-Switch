@@ -1,6 +1,7 @@
 //! Mod Store view: bundled/imported catalog browsing, ZIP installation,
 //! SHA256 verification, enable/disable per title and uninstall.
 
+use crate::icons::{self, Icon};
 use super::{library_view::open_in_explorer, RomaslatorApp};
 use crate::mod_store::{CatalogEntry, ModCatalog, ModCategory};
 use eframe::egui;
@@ -11,7 +12,7 @@ impl RomaslatorApp {
         ui.horizontal(|ui| {
             ui.label(egui::RichText::new("Mod Store").size(22.0).color(p.glow.color()).strong());
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if ui.button("Cargar catálogo JSON…").clicked() {
+                if icons::button(ui, Icon::Restore, "Cargar catálogo JSON…", p.menu_accent.color()).clicked() {
                     if let Some(path) = rfd::FileDialog::new().add_filter("JSON", &["json"]).pick_file() {
                         match ModCatalog::from_file(&path) {
                             Ok(cat) => {
@@ -23,7 +24,7 @@ impl RomaslatorApp {
                         }
                     }
                 }
-                if ui.button("Instalar ZIP…").clicked() {
+                if icons::button(ui, Icon::Download, "Instalar ZIP…", p.menu_accent.color()).clicked() {
                     if let Some(path) = rfd::FileDialog::new().add_filter("Mod ZIP", &["zip"]).pick_file() {
                         let matched = path.file_name().unwrap_or_default().to_string_lossy().to_string();
                         let entry = self
@@ -39,7 +40,7 @@ impl RomaslatorApp {
                         }
                     }
                 }
-                if ui.button("Abrir carpeta de mods").clicked() {
+                if icons::button(ui, Icon::FolderOpen, "Abrir carpeta de mods", p.menu_accent.color()).clicked() {
                     let _ = open_in_explorer(&self.mod_store.mods_dir);
                 }
             });
@@ -48,7 +49,7 @@ impl RomaslatorApp {
         ui.horizontal(|ui| {
             ui.label("Buscar en catálogo:");
             ui.text_edit_singleline(&mut self.mod_filter);
-            if ui.checkbox(&mut self.mod_category_all, "Todas las categorías").changed() {
+            if icons::checkbox(ui, Icon::Filter, &mut self.mod_category_all, "Todas las categorías", p.menu_accent.color()).changed() {
                 self.mark_dirty();
             }
         });
@@ -62,7 +63,7 @@ impl RomaslatorApp {
                 ModCategory::Framework,
                 ModCategory::Audio,
             ] {
-                if ui.button(cat.label()).clicked() {
+                if icons::button(ui, Icon::Store, cat.label(), p.menu_accent.color()).clicked() {
                     self.mod_filter = cat.label().to_owned();
                     self.mod_category_all = false;
                 }
@@ -119,10 +120,10 @@ impl RomaslatorApp {
                             ui.label(egui::RichText::new(format!("Títulos: {}", entry.title_ids.join(", "))).small().color(p.muted_text.color()));
                             ui.label(egui::RichText::new(&entry.notes).small().italics().color(p.muted_text.color()));
                             ui.horizontal(|ui| {
-                                if !entry.source_url.is_empty() && ui.button("Abrir fuente").clicked() {
+                                if !entry.source_url.is_empty() && icons::button(ui, Icon::Cloud, "Abrir fuente", p.menu_accent.color()).clicked() {
                                     let _ = open_url(&entry.source_url);
                                 }
-                                if ui.button("Instalar desde ZIP…").clicked() {
+                                if icons::button(ui, Icon::Download, "Instalar desde ZIP…", p.menu_accent.color()).clicked() {
                                     let mut dialog = rfd::FileDialog::new().add_filter("ZIP", &["zip"]);
                                     if !entry.file_name.is_empty() {
                                         dialog = dialog.set_file_name(&entry.file_name);
@@ -151,16 +152,16 @@ impl RomaslatorApp {
                         .show(ui, |ui| {
                             ui.horizontal(|ui| {
                                 let mut enabled = self.mod_store.state.installed[i].enabled;
-                                if ui.checkbox(&mut enabled, "").changed() {
+                                if icons::checkbox(ui, Icon::Store, &mut enabled, "", p.menu_accent.color()).changed() {
                                     self.mod_store.state.installed[i].enabled = enabled;
                                     dirty = true;
                                 }
                                 ui.label(egui::RichText::new(format!("{} · v{} ({})", m.name, m.version, m.category.label())).color(p.text.color()).strong());
                                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                                    if ui.small_button("Desinstalar").clicked() {
+                                    if icons::small_button(ui, Icon::Download, "Desinstalar", p.menu_accent.color()).clicked() {
                                         pending_uninstall = Some(i);
                                     }
-                                    if ui.small_button("Carpeta").clicked() {
+                                    if icons::small_button(ui, Icon::FolderOpen, "Carpeta", p.menu_accent.color()).clicked() {
                                         let _ = open_in_explorer(&self.mod_store.mods_dir.join(&m.folder));
                                     }
                                     ui.label(format!("{:.1} MB", m.size_bytes as f32 / 1_048_576.0));

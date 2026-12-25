@@ -112,6 +112,45 @@ impl Palette {
                 border: Rgb(66, 134, 84),
                 glow: Rgb(148, 240, 166),
             },
+            Palette {
+                name: "Corteza de Cedro".into(),
+                window_bg: Rgb(28, 21, 16),
+                panel_bg: Rgb(42, 31, 23),
+                card_bg: Rgb(56, 42, 31),
+                menu_accent: Rgb(196, 152, 94),
+                button_bg: Rgb(82, 60, 42),
+                selected_bg: Rgb(116, 84, 55),
+                text: Rgb(246, 236, 220),
+                muted_text: Rgb(190, 166, 138),
+                border: Rgb(126, 94, 64),
+                glow: Rgb(226, 182, 118),
+            },
+            Palette {
+                name: "Bruma del Amanecer".into(),
+                window_bg: Rgb(22, 38, 42),
+                panel_bg: Rgb(32, 54, 58),
+                card_bg: Rgb(44, 72, 74),
+                menu_accent: Rgb(138, 206, 192),
+                button_bg: Rgb(56, 96, 94),
+                selected_bg: Rgb(76, 130, 122),
+                text: Rgb(234, 248, 244),
+                muted_text: Rgb(164, 202, 194),
+                border: Rgb(94, 148, 140),
+                glow: Rgb(168, 232, 216),
+            },
+            Palette {
+                name: "Carbón y Helecho".into(),
+                window_bg: Rgb(9, 10, 10),
+                panel_bg: Rgb(16, 20, 18),
+                card_bg: Rgb(24, 32, 27),
+                menu_accent: Rgb(116, 198, 132),
+                button_bg: Rgb(32, 56, 40),
+                selected_bg: Rgb(48, 88, 58),
+                text: Rgb(232, 242, 232),
+                muted_text: Rgb(140, 168, 146),
+                border: Rgb(56, 96, 66),
+                glow: Rgb(148, 226, 160),
+            },
         ]
     }
 
@@ -156,7 +195,7 @@ impl Palette {
             stroke: egui::Stroke::new(1.5, self.menu_accent.color()),
         };
 
-        let corner_radius = egui::CornerRadius::same(8);
+        let corner_radius = egui::CornerRadius::same(6);
         let base = egui::style::WidgetVisuals {
             weak_bg_fill: self.card_bg.alpha(210),
             bg_fill: self.button_bg.alpha(225),
@@ -194,8 +233,11 @@ impl Palette {
 
         let mut style = (*ctx.style_of(egui::Theme::Dark)).clone();
         style.visuals = visuals;
-        style.spacing.item_spacing = egui::vec2(8.0, 6.0);
-        style.spacing.window_margin = egui::Margin::same(12);
+        style.spacing.item_spacing = egui::vec2(5.0, 3.0);
+        style.spacing.button_padding = egui::vec2(5.0, 2.0);
+        style.spacing.menu_margin = egui::Margin::same(5);
+        style.spacing.window_margin = egui::Margin::same(8);
+        style.spacing.interact_size = egui::vec2(36.0, 20.0);
         ctx.set_style_of(egui::Theme::Dark, style);
     }
 }

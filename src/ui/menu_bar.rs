@@ -25,7 +25,7 @@ impl RomaslatorApp {
                     ui.label(egui::RichText::new("ROMASLATOR").size(15.0).color(p.glow.color()).strong());
                     ui.separator();
 
-                    ui.menu_button("Archivo", |ui| {
+                    icons::menu_button(ui, Icon::Folder, "Archivo", p.menu_accent.color(), |ui| {
                         if icons::icon_button(ui, Icon::Add, "Añadir juegos", accent).clicked() {
                             self.add_games_dialog();
                             ui.close();
@@ -55,7 +55,7 @@ impl RomaslatorApp {
                         }
                     });
 
-                    ui.menu_button("Emulación", |ui| {
+                    icons::menu_button(ui, Icon::Play, "Emulación", p.menu_accent.color(), |ui| {
                         if ui.add_enabled(self.selected_game.is_some(), |ui: &mut egui::Ui| {
                             icons::pill_button(ui, Icon::Play, "Iniciar en pantalla completa", p.glow.color(), 30.0)
                         }).clicked() {
@@ -107,7 +107,7 @@ impl RomaslatorApp {
                         }
                     });
 
-                    ui.menu_button("Ver", |ui| {
+                    icons::menu_button(ui, Icon::Display, "Ver", p.menu_accent.color(), |ui| {
                         for tab in [
                             AppTab::Library,
                             AppTab::Options,
@@ -118,28 +118,36 @@ impl RomaslatorApp {
                             AppTab::System,
                             AppTab::Import,
                             AppTab::Logs,
+                            AppTab::Benchmark,
                         ] {
-                            if ui.selectable_label(self.tab == tab, tab.label()).clicked() {
+                            if icons::selectable_label(ui, Icon::Settings, self.tab == tab, tab.label(), accent, p.glow.color()).clicked() {
                                 self.tab = tab;
                                 ui.close();
                             }
                         }
                         ui.separator();
-                        if ui.checkbox(&mut self.show_toolbar, "Barra de herramientas").changed() {
+                        if icons::checkbox(ui, Icon::Display, &mut self.show_toolbar, "Barra de herramientas", accent).changed() {
                             self.mark_dirty();
                         }
-                        if ui.checkbox(&mut self.show_statusbar, "Barra de estado").changed() {
+                        if icons::checkbox(ui, Icon::Display, &mut self.show_statusbar, "Barra de estado", accent).changed() {
                             self.mark_dirty();
                         }
                     });
 
-                    ui.menu_button("Herramientas", |ui| {
+                    icons::menu_button(ui, Icon::Amiibo, "Herramientas", p.menu_accent.color(), |ui| {
                         if icons::icon_button(ui, Icon::Amiibo, "Amiibo", accent).clicked() {
                             self.tab = AppTab::Amiibo;
                             ui.close();
                         }
                         if icons::icon_button(ui, Icon::Store, "Mod Store", accent).clicked() {
                             self.tab = AppTab::ModStore;
+                            ui.close();
+                        }
+                        if icons::icon_button(ui, Icon::Palette, "Arte del juego…", accent).clicked() {
+                            let idx = self.selected_game.unwrap_or(0);
+                            if !self.library.games.is_empty() {
+                                self.open_game_artwork(idx.min(self.library.games.len() - 1));
+                            }
                             ui.close();
                         }
                         if icons::icon_button(ui, Icon::Palette, "Colores y fondos", accent).clicked() {
@@ -150,6 +158,10 @@ impl RomaslatorApp {
                             self.tab = AppTab::Logs;
                             ui.close();
                         }
+                        if icons::icon_button(ui, Icon::Bolt, "Benchmark comparativo", accent).clicked() {
+                            self.tab = AppTab::Benchmark;
+                            ui.close();
+                        }
                         ui.separator();
                         if icons::icon_button(ui, Icon::Restore, "Restaurar tema pino mate", accent).clicked() {
                             self.restore_pine_theme();
@@ -157,7 +169,7 @@ impl RomaslatorApp {
                         }
                     });
 
-                    ui.menu_button("Ayuda", |ui| {
+                    icons::menu_button(ui, Icon::Play, "Ayuda", p.menu_accent.color(), |ui| {
                         ui.label(egui::RichText::new("Romaslator 1.0.0").strong());
                         ui.label("Frontend Switch 1 / Switch 2");
                         ui.label("Atajos: doble clic = iniciar · clic derecho = menú del juego");
@@ -252,14 +264,14 @@ impl RomaslatorApp {
         let accent = p.menu_accent.color();
         egui::Panel::left("romaslator_sidebar")
             .resizable(true)
-            .default_size(215.0)
-            .min_size(165.0)
-            .max_size(360.0)
+            .default_size(186.0)
+            .min_size(150.0)
+            .max_size(300.0)
             .frame(
                 egui::Frame::default()
                     .fill(p.window_bg.alpha(226))
                     .stroke(egui::Stroke::new(1.0, p.border.alpha(170)))
-                    .inner_margin(egui::Margin::symmetric(10, 8)),
+                    .inner_margin(egui::Margin::symmetric(8, 6)),
             )
             .show(ui, |ui| {
                 egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
@@ -332,6 +344,7 @@ impl RomaslatorApp {
                         (AppTab::ModStore, Icon::Store),
                         (AppTab::Import, Icon::Import),
                         (AppTab::Logs, Icon::Logs),
+                        (AppTab::Benchmark, Icon::Bolt),
                     ] {
                         if icons::pill_button(ui, icon, tab.label(), if self.tab == tab { p.glow.color() } else { accent }, 30.0).clicked() {
                             self.tab = tab;
@@ -341,11 +354,11 @@ impl RomaslatorApp {
                     icons::card_header(ui, Icon::Expand, "Lanzamiento", "", accent, p.muted_text.color());
                     let mut fs = self.cfg.launch_fullscreen;
                     let mut hide = self.cfg.hide_window_on_launch;
-                    if ui.checkbox(&mut fs, "Pantalla completa").changed() {
+                    if icons::checkbox(ui, Icon::Expand, &mut fs, "Pantalla completa", p.menu_accent.color()).changed() {
                         self.cfg.launch_fullscreen = fs;
                         self.mark_dirty();
                     }
-                    if ui.checkbox(&mut hide, "Ocultar ventana al jugar").changed() {
+                    if icons::checkbox(ui, Icon::Eye, &mut hide, "Ocultar ventana al jugar", p.menu_accent.color()).changed() {
                         self.cfg.hide_window_on_launch = hide;
                         self.mark_dirty();
                     }
@@ -358,7 +371,7 @@ impl RomaslatorApp {
                         let _ = open_in_explorer(&dir);
                     }
                     let mut auto = self.cfg.system.auto_load_saves;
-                    if ui.checkbox(&mut auto, "Cargar guardados al lanzar").changed() {
+                    if icons::checkbox(ui, Icon::Restore, &mut auto, "Cargar guardados al lanzar", p.menu_accent.color()).changed() {
                         self.cfg.system.auto_load_saves = auto;
                         self.mark_dirty();
                     }
