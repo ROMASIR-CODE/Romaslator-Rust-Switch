@@ -200,7 +200,8 @@ Declaraciones públicas: `config`, `emulation`, `frameskip`, `html_wallpaper`, `
 | `EmulationSession::start` | `pub fn(game: GameEntry, cfg: &AppConfig, mod_paths: Vec<PathBuf>) -> Self` | Genera descriptor, busca `romaslator-core.exe` junto al ejecutable y lo lanza con `--descriptor`, o registra WARN y usa el arnés integrado. |
 | `EmulationSession::log` | `pub fn(&mut self, line: LogLine)` | Añade línea con recorte a 2000 (drain de las 500 más antiguas). |
 | `EmulationSession::tick` | `pub fn(&mut self, raw_dt_ms: f32) -> bool` | Avanza un frame mediante `AdaptiveFrameSkip::on_frame`, actualiza `fps_ema` y `frame_ms_ema`, devuelve si se presentó. |
-| `pause`, `resume`, `stop` | `pub fn(&mut self)` | Cambian estado; `stop` termina el núcleo externo (`taskkill /F` / `kill`) y registra resumen. |
+| `start(game, cfg, mod_paths, cli)` | `pub fn(GameEntry, &AppConfig, Vec<PathBuf>, &CliArgs) -> Self` | Genera INI fusionado vía `core_bridge`, lanza el núcleo con `-c`/`-g`, guarda PID, ruta del núcleo y del INI, y pasa a `Error` si falla. |
+| `poll_core`, `pause`, `resume`, `stop` | `pub fn(&mut self)` | `poll_core` detecta salida del hijo; `stop` mata el núcleo y su árbol (`taskkill /F /T` / `kill`) y registra resumen. |
 | `save_state` | `pub fn(&mut self, slot: u32, cfg: &AppConfig) -> Result<SaveSlot, String>` | Escribe `saves/<TITLE_ID>/slot_NN.json` con tiempo de juego y `learned_skip`. |
 | `load_state` | `pub fn(&mut self, slot: u32, cfg: &AppConfig) -> Result<(), String>` | Valida el JSON de la ranura y registra la carga. |
 | `compatibility_report` | `pub fn(&self) -> CompatibilityReport` | Clasifica `Perfect`/`Great`/`Playable`/`Boots` por `fps_ema` y rellena telemetría de hardware. |

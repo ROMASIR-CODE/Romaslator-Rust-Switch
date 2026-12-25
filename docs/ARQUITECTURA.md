@@ -80,7 +80,9 @@ Sin tablas por juego: el algoritmo es global y cualquier título se adapta por s
 
 ## Frontera con el núcleo
 
-`EmulationSession::start` busca `romaslator-core.exe` junto al ejecutable actual. Si existe, lo lanza con `<game_path> --descriptor <launch_<TITLE_ID>.json>` y guarda el PID para `stop()` (`taskkill /F` en Windows, `kill` en Unix). Si no existe, registra WARN y continúa con el arnés integrado: la sesión sigue midiendo tiempos, aplicando frame-skip y generando telemetría e informes, pero sin ejecutar código de consola. El núcleo nativo JIT está listado en `TODO.md`.
+`EmulationSession::start` resuelve el núcleo con `core_bridge::find_core`: primero `cfg.core_executable`, luego `ROMASLATOR_CORE`, `eden-cli.exe`/`romaslator-core.exe`/`lichii.exe` junto al ejecutable, `~\Games\Switch\eden-cli.exe`, `C:\Games\Switch\eden-cli.exe` y las rutas de Program Files / LOCALAPPDATA. `core_bridge::write_core_config` parte de `%APPDATA%\lichii\config\sdl2-config.ini`, fusiona todas las claves efectivas de `qt-config.ini` (excepto `[UI]`), aplica los ajustes globales de Romaslator y encima los overrides de `%APPDATA%\lichii\config\custom\<TITLE_ID>.ini`, forzando `clave\default=false` en cada clave tocada; escribe `%APPDATA%\romaslator\cache\romaslator-core.ini`. Después lanza el núcleo con `-c <ini> -g <juego>` más `-f`, `-u` y `-d` según CLI. `poll_core()` detecta la salida del hijo y `stop()` mata el proceso y su árbol (`taskkill /F /T` en Windows, `kill` en Unix). Si no hay núcleo o falla la generación del INI, la sesión pasa a `Error` y lo registra en el log.
+
+La biblioteca carga las carátulas desde `%APPDATA%\romaslator\artwork` y `%APPDATA%\lichii\artwork`, y el panel de detalles muestra el banner ancho cacheado por Lichii (`artwork\banner\<TITLE_ID>.jpg|png`) o el de `artwork\hero`.
 
 ## Límites y fail-closed
 

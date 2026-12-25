@@ -2,9 +2,11 @@
 
 Lista de trabajo abierta, ordenada por dependencia técnica. Todo lo que ya está implementado se documenta en [`docs/FUNCIONES.md`](docs/FUNCIONES.md).
 
-## Núcleo de emulación nativo (bloque principal)
+## Núcleo de emulación nativo (delegado a `eden-cli.exe`)
 
-- [ ] **`romaslator-core.exe`**: núcleo nativo de CPU ARM64 (Horizon / Dynarmic-style JIT) con `fastmem`, MMU de invitado, translation buffer y manejo de excepciones.
+La ejecución real de Switch 1/2 ya funciona mediante `src/core_bridge.rs`: genera `romaslator-core.ini` fusionando el perfil de Lichii con los ajustes de Romaslator y lanza `C:\Games\Switch\eden-cli.exe -c <ini> -g <juego>` (configurable en *Sistema y controles* o `ROMASLATOR_CORE`). Quedan abiertas las mejoras de integración profunda:
+
+- [ ] **Reemplazo propio del JIT CPU/GPU**: núcleo ARM64 y renderer propios si se quiere prescindir del binario externo.
 - [ ] **Núcleo GPU Maxwell / Turing (Switch 1) y Ampere-derived (Switch 2)**: decodificación de GPFIFO / DmaPusher, macros MME con HLE, registro de motores Maxwell3D / KeplerCompute / Fermi2D / DMA.
 - [ ] **Renderer Vulkan**: swapchain SDR/HDR10/scRGB, caché persistente de shaders, caché de pipelines Vulkan,estado dinámico extendido (EDS2/EDS3), upscalers reales (FSR / DLSS / SGSR), AA (FXAA/SMAA) y frame generation óptico.
 - [ ] **GPU thread split** inspirado en `NX2_GPU_THREAD_SPLIT.md`: anillo SPSC `{engine, method, argument}`, hilo frontal (macros + espejo de registros) y hilo trasero (CallMethod + rasterizador), con puntos de sincronización para semáforos y MME DMA reads.
@@ -17,8 +19,8 @@ Lista de trabajo abierta, ordenada por dependencia técnica. Todo lo que ya est�
 
 - [ ] Protocolo de IPC bidireccional (named pipe / socket local) además del descriptor `launch_<TITLE_ID>.json`: estado, logs, FPS, comandos de pausa y savestates.
 - [ ] Savestates binarios reales de CPU + GPU + memoria, con versionado de esquema y ranuras 1–8 (hoy las ranuras escriben metadatos JSON).
-- [ ] Reenvío de `--debug <puerto>` (GDB stub), `--null-render`, `--singlecore`, `--user` e `--input-profile` al núcleo hijo; hoy se parsean y documentan en el descriptor pero no se transmiten al proceso externo.
-- [ ] Aplicación de overrides por juego completos (resolución, frame-skip, addons) dentro del núcleo; `CoreSettings` ya los genera.
+- [x] Reenvío de `--debug <puerto>` (GDB stub), `--null-render`, `--singlecore`, `--user` y `-f` al núcleo hijo (`core_bridge::launch_core`); `--input-profile` sigue en el descriptor.
+- [x] Aplicación de overrides por juego (`config\custom\<TITLE_ID>.ini`) y ajustes globales dentro del INI del núcleo; el frame-skip adaptativo de Romaslator sigue midiendo en el frontend.
 
 ## Controles y entrada
 

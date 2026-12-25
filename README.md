@@ -100,8 +100,9 @@ romaslator/
 │   └── romaslator_{16,32,64,256,512}.png
 ├── src/
 │   ├── main.rs                   Punto de entrada del ejecutable
-│   ├── lib.rs                    Declaración de los 10 módulos núcleo + ui
+│   ├── lib.rs                    Declaración de los 11 módulos núcleo + ui
 │   ├── config.rs                 Configuración persistente y rutas
+│   ├── core_bridge.rs            Puente al núcleo nativo, INI fusionado y lanzamiento
 │   ├── theme.rs                  Paletas boscosas y estilo egui
 │   ├── wallpaper.rs              Motor de fondos y bosque procedural
 │   ├── html_wallpaper.rs         Rasterizador del subconjunto HTML/CSS/SVG
