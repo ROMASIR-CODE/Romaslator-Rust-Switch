@@ -1,37 +1,45 @@
 # Romaslator
 
-Frontend nativo de emulación para **Nintendo Switch / Switch 2** escrito en Rust (`v1.0.4`). Romaslator gestiona la sesión completa desde una única ventana: biblioteca con detección automática de `title_id`, buscador propio de carátulas e imágenes por ID, catálogo integral de opciones, iconos vectoriales contextuales, paletas boscosas, fondos configurables, Mod Store, bóveda Amiibo, actualizador desde GitHub y **lanzamiento directo en el área de trabajo** con una barra compacta integrada, sin ventanas intermedias ni marcas de terceros en la interfaz, el título o el arranque.
+**Registro técnico del proyecto — versión 1.0.4**
 
-> Romaslator es un proyecto independiente. No está afiliado a Nintendo. **No incluye juegos, firmware ni claves**: aporta tus propios archivos desde tu consola y copias de las que dispongas legalmente.
+Romaslator es un frontend nativo para la emulación de **Nintendo Switch / Nintendo Switch 2** en Windows x64, implementado en Rust 2021 sobre `eframe 0.38.1` y `egui 0.38.1` (backend `glow`). El programa gestiona de forma integral la sesión de emulación: catálogo y biblioteca de títulos, resolución automática del `title_id`, búsqueda propia de arte por identificador, catálogo completo de opciones del núcleo, Mod Store, bóveda Amiibo, claves del sistema, actualizaciones desde GitHub y control del ciclo de vida del proceso emulador desde una única ventana, sin interfaces intermedias ni marcas de terceros.
 
-## ¿Por qué Romaslator?
+> Romaslator es un proyecto independiente y no está afiliado a Nintendo. **No distribuye juegos, firmware ni claves**: el usuario aporta sus propios archivos y los obtains legítimamente de su consola.
 
-Mismo núcleo real, **otra casa**: la emulación y la compatibilidad son las del core, pero la experiencia la manda Romaslator. Si vienes de Lichii, aquí encuentras un frontend que **no depende de sus perfiles, proxy ni procesos**, aislado en su propia carpeta, sin tocar `lichii.exe` ajeno y **sin ninguna marca de terceros** en menús, título o partida.
+## 1. Justificación y madurez del proyecto
 
-Una sola ventana borderless con el juego embebido y una barra compacta de una fila con FPS y frame-skip reales, **detección automática del `title_id`** que hace arrancar títulos importados sin `Error 14`, **buscador propio de portadas, banners y fotos por ID**, claves propias, actualizador desde GitHub y 10 vistas cargadas de opciones, Amiibo, Mod Store y fondos. Todo verificado con 56 pruebas y un portable listo para usar.
+Romaslator se apoya en un binario de núcleo externo y configurable (`EDEN_APPDATA_ROAMING`, `ROMASLATOR_CORE` o *Sistema y controles*), con el que comparte la compatibilidad, el renderer Vulkan y el rendimiento de emulación. Su valor se sitúa, por tanto, en la capa de frontend y en la gobernanza de la sesión, no en la sustitución del núcleo.
 
-Sincero también: es `v1.0.4`, Windows x64, frontend sobre un core externo y con el arte apoyado en APIs públicas. Joven de historial, pero ya resuelto en lo que promete. Si quieres el mismo motor con una interfaz limpia, privada y sin fricción, **esta es tu cocina**.
+Frente al frontend de referencia con el que se realizó el análisis técnico, Romaslator aporta:
 
-## Estado del build (`v1.0.4`)
+- **Aislamiento de estado.** `EDEN_APPDATA_ROAMING` confina los logs, cachés, NAND y claves del núcleo en `%LOCALAPPDATA%\romaslator\core\lichii`; la migración de datos heredados se ejecuta una única vez y queda sellada mediante `legacy_data_migrated`. No se consultan perfiles, proxy ni rutas de instalaciones externas, ni se interviene sobre otros procesos `lichii.exe`.
+- **Identidad propia.** Menús, título de ventana, arranque y barra de juego sin marcas ajenas; el título de la ventana del hijo se reescribe a `Romaslator — <título>` conservando el indicador de FPS en vivo.
+- **Ventana única y presentación integrada.** Ventana raíz borderless ajustada al área de trabajo, proceso del núcleo incrustado como hijo y una barra superior compacta de una fila con telemetría real, control de audio y retorno a la biblioteca.
+- **Resolución automática de identificadores.** `watch_logged_title_id` obtiene el `title_id` del arranque actual desde el log aislado, con control de truncado del archivo; los títulos importados se promocionan al identificador real y arrancan sin `Error 14` ni `0007-000E`.
+- **Servicios propios.** Buscador de arte por ID (nlib, Steam y SteamGridDB con clave personal), gestión de `prod.keys` y `title.keys`, actualizador de releases de GitHub y 54 símbolos vectoriales sin dependencia de glifos Unicode.
 
-| Elemento | Estado |
+**Estado de madurez.** La versión `1.0.4` es apta para uso sostenido sobre Windows x64: compila sin advertencias, supera 56 pruebas unitarias y cuenta con paquete portable publicado y validación manual sobre cuatro títulos reales (Star Fox a 71 FPS, Pokopia y Pokémon BD/SP). Permanece como trabajo abierto la multiplataforma, una suite de pruebas de integración automatizadas sobre partidas reales, la sincronización documental completa y la reducción de la dependencia respecto a un núcleo y a APIs públicas de metadatos. La documentación de ingeniería de este repositorio se encuentra alineada con `v1.0.4`.
+
+## 2. Estado del build (`v1.0.4`)
+
+| Elemento | Especificación verificada |
 |---|---|
-| Lenguaje / edición | Rust 2021 (`rustc 1.99.1`, `cargo 1.99.1`), manifiesto `1.0.4` |
-| Interfaz | `eframe 0.38.1` + `egui 0.38.1`, backend `glow` (OpenGL); 53 iconos vectoriales propios, sin glifos Unicode |
-| Distribución | `Romaslator-v1.0.4-win64-portable.zip` publicado en el [release v1.0.4](https://github.com/ROMASIR-CODE/Romaslator-Rust-Switch/releases/tag/v1.0.4), ejecutable `romaslator.exe` sin consola |
-| Pruebas | `cargo test --offline` → **56 pruebas unitarias**, 0 fallos |
-| Compilación | `cargo check --all-targets` y `cargo build --release --offline` limpios, 0 warnings |
-| Núcleo | Binario externo configurable (`ROMASLATOR_CORE`, *Sistema y controles* o `-c`), invocado con `-c <ini> -g <juego>` y `CREATE_NO_WINDOW`; aislado en `config_dir()/core/lichii` mediante `EDEN_APPDATA_ROAMING` |
-| Audio | Audio real del núcleo (Cubeb/WASAPI) con control de motor, dispositivo, volumen, silencio y segundo plano desde la barra del juego (`src/audio.rs`) |
-| Actualizaciones | Comprobación y descarga de releases de GitHub desde *Herramientas → Buscar actualizaciones…* (`src/updater.rs`) |
+| Lenguaje / edición | Rust 2021 (`rustc 1.99.1`, `cargo 1.99.1`); `Cargo.toml` en `1.0.4`; licencia `GPL-3.0-only` |
+| Volumen de código | 36 módulos Rust, 16 703 líneas |
+| Interfaz | `eframe 0.38.1` + `egui 0.38.1`, backend `glow` (OpenGL); 54 iconos vectoriales propios, sin glifos Unicode |
+| Verificación | `cargo test --offline` → **56 pruebas unitarias**, 0 fallos; `cargo check --all-targets` y `cargo build --release --offline` limpios, 0 advertencias |
+| Distribución | `Romaslator-v1.0.4-win64-portable.zip` adjunto al [release v1.0.4](https://github.com/ROMASIR-CODE/Romaslator-Rust-Switch/releases/tag/v1.0.4); `romaslator.exe` sin consola |
+| Núcleo | Binario externo configurable (`ROMASLATOR_CORE`, *Sistema y controles* o `-c`), invocado con `-c <ini> -g <juego>` y `CREATE_NO_WINDOW`; estado aislado en `config_dir()/core/lichii` |
+| Audio | Salida real del núcleo (Cubeb/WASAPI), control de motor, dispositivo, volumen, silencio y segundo plano desde la barra del juego (`src/audio.rs`, `src/config.rs`) |
+| Actualizaciones | Consulta de `/repos/ROMASIR-CODE/Romaslator-Rust-Switch/releases/latest`, comparación semver y sustitución del ejecutable desde *Herramientas → Buscar actualizaciones…* (`src/updater.rs`) |
 
-## Capturas de pantalla
+## 3. Capturas de pantalla
 
-Recortadas a la ventana del programa (menú) y al área de trabajo con el juego en ejecución, sin barra de tareas ni ventanas ajenas:
+Imágenes recortadas a la ventana de la aplicación y al área de trabajo durante la ejecución, validadas mediante OCR, sin barra de tareas ni ventanas ajenas:
 
 | Vista | Captura |
 |---|---|
-| Biblioteca (4 juegos con `title_id` real) | ![Biblioteca](docs/screenshots/01_biblioteca.png) |
+| Biblioteca (4 títulos con `title_id` real) | ![Biblioteca](docs/screenshots/01_biblioteca.png) |
 | Amiibo | ![Amiibo](docs/screenshots/03_amiibo.png) |
 | Gráficos avanzados (frame-skip adaptativo) | ![Gráficos avanzados](docs/screenshots/04_graficos_avanzados.png) |
 | Colores y fondos | ![Colores y fondos](docs/screenshots/05_colores_y_fondos.png) |
@@ -42,14 +50,14 @@ Recortadas a la ventana del programa (menú) y al área de trabajo con el juego 
 | Benchmark | ![Benchmark](docs/screenshots/10_benchmark.png) |
 | **Star Fox en ejecución** (`0400E88025B1A000`, barra integrada y FPS en vivo) | ![Star Fox en ejecución](docs/screenshots/11_starfox_en_ejecucion.png) |
 
-## Inicio rápido
+## 4. Inicio rápido
 
 ```powershell
 cargo build --release --offline
 .\target\release\romaslator.exe
 ```
 
-Opciones útiles:
+Interfaces de línea de comandos admitidas:
 
 ```powershell
 .\target\release\romaslator.exe --version
@@ -58,176 +66,150 @@ Opciones útiles:
 .\target\release\romaslator.exe -g "D:\Juegos\Titulo.nsp" -c "D:\config\romaslator.json"
 ```
 
-En Windows con PowerShell 5.1 usa `;` en lugar de `&&` para encadenar comandos.
+En Windows con PowerShell 5.1 se utiliza `;` para encadenar comandos. `CliArgs` admite además `-d`, `-u`, `--user`, `--debug <puerto>`, `--null-render`, `--singlecore` y `-x <filtro de trazas>`.
 
-## Ventana única y lanzamiento del juego
+## 5. Recorrido de ejecución
 
-- La ventana principal arranca **borderless ocupando el área de trabajo** (`GetMonitorInfoW` / `SM_CXWORKAREA`), sin bordes ni barra de título del sistema; **F11** alterna a ventana decorada y **Ctrl+F11** oculta o muestra la barra.
-- Al doble clic en un juego o pulsar **Iniciar en pantalla completa**:
-  1. Romaslator genera `%LOCALAPPDATA%\romaslator\cache\romaslator-core.ini` fusionando la configuración efectiva, los ajustes globales del catálogo, los overrides por título y el audio real (`output_engine=1` Cubeb/WASAPI, `output_device=auto`, volumen del perfil, `audio_muted=false`, `muteWhenInBackground=false`), con `fullscreen_mode=0` y `[UI] fullscreen=false` para que la geometría la controle el frontend por Win32.
-  2. Lanza el núcleo con `-c <ini> -g <juego>` y `CREATE_NO_WINDOW`, cachea el `HWND` del hijo en `EMBEDDED_CORE`, localiza la ventana del juego con `EnumChildWindows` y la coloca con `SetWindowPos(..., SWP_NOACTIVATE | SWP_NOZORDER)`. El título se reescribe a `Romaslator — <título>`: no aparece ninguna marca ajena.
-  3. Sobre el juego se dibuja una **barra superior compacta de una fila** integrada con la partida: nombre del juego, selector y estado del **frame-skip real** con FPS en vivo del núcleo, controles de audio, *Volver al menú*, **Esc** para volver a la biblioteca, **F11** y **Ctrl+F11**. Las opciones avanzadas viven en *Volver al menú* / **Esc**, no en ventanas flotantes sobre el juego.
-- `watch_logged_title_id` lee el log aislado del núcleo (`config_dir()/core/lichii/log/eden_log.txt`) empezando detrás del registro anterior y resetea el offset si el core trunca el archivo, de modo que promueve el `title_id` del juego arrancado sin confundirlo con boots previos. Los juegos importados se promocionan solos al ID real (p. ej. `Pokemon_BD.nsp` → `0100000011D90000`, `Pokemon_SP.nsp` → `010018E011D92000`) y arrancan sin `Error 14` ni `0007-000E`.
+El flujo completo, descrito paso a paso en [`docs/ARQUITECTURA.md`](docs/ARQUITECTURA.md), es el siguiente:
 
-## Independencia total de Lichii
+1. `src/main.rs` analiza los argumentos, configura `tracing_subscriber`, carga el icono embebido y crea la ventana `eframe::NativeOptions` adaptada al DPI.
+2. `RomaslatorApp::new` resuelve `config_dir()`, carga `AppConfig`, `Library`, `ModStore` e `ImportState`, ejecuta la migración única si procede y sincroniza el catálogo de opciones con el INI efectivo.
+3. La biblioteca escanea las raíces configuradas (NSP, XCI, NRO, NCA y NUP), calcula metadatos y `title_id` y carga carátulas y banners desde el arte local.
+4. Al seleccionar un juego, `BannerEngine` fija su banner en el hueco de fondo y `artwork::ArtworkRequest::AutoById` puede iniciar la búsqueda automática de arte por identificador.
+5. Al iniciar la partida, `CoreSettings` agrega configuración global, overrides del título, rutas de mods y claves; `core_bridge::write_core_config` genera `cache/romaslator-core.ini` y `launch_core` arranca el núcleo aislado con `CREATE_NO_WINDOW`.
+6. `embed_core_window` y `BootWatcher`/`F11Watcher` integran la ventana del hijo en el área de trabajo y gestionan atajos; `watch_logged_title_id` promueve el `title_id` real leído del log y `retitle_core_window` elimina marcas ajenas conservando los FPS.
+7. Durante la sesión, `EmulationSession::tick` alimenta el motor adaptativo de frame-skip, `src/audio.rs` ajusta el volumen en vivo y la barra integrada ofrece telemetría, frame-skip, audio y retorno a la biblioteca.
+
+## 6. Independencia de instalaciones externas
 
 Romaslator **no depende de perfiles, proxy, rutas ni procesos de Lichii en ejecución**:
 
-- `EDEN_APPDATA_ROAMING` redirige todo el estado del núcleo a `config_dir()/core/lichii/...`, dentro del directorio propio de Romaslator.
-- `sanitize_legacy_paths` reescribe las rutas heredadas de configuraciones antiguas y la migración se ejecuta **una sola vez**, sellada con `config_dir()/legacy_data_migrated`.
-- La ingeniería inversa de los procesos de Lichii se replicó internamente en `src/core_bridge.rs`, `src/library.rs`, `src/import.rs`, `src/emulation.rs`, `src/mod_store.rs` y las vistas de UI; no se consulta ni se mata `lichii.exe` ajeno.
-- *Herramientas → Claves del sistema…* (`src/keys.rs`) gestiona `prod.keys` y `title.keys` propios en `config_dir()/keys` y los sincroniza con `config_dir()/core/lichii/keys`, detecta contenedores cifrados que necesitan claves y ofrece diagnóstico de arranque.
-- Cero marcas de terceros visibles en menús, títulos, arranque o barra del juego.
+- `core_bridge::core_data_root()` y la variable `EDEN_APPDATA_ROAMING` redirigen todo el estado del núcleo a `config_dir()/core/lichii/...`.
+- `core_bridge::sanitize_legacy_paths` reescribe las rutas heredadas detectadas en el INI hacia el directorio propio; `import::migrate_legacy_data_once()` copia los datos antiguos una sola vez y sella la operación con `config_dir()/legacy_data_migrated`.
+- La funcionalidad de integración descrita en [`docs/INGENIERIA_INVERSA.md`](docs/INGENIERIA_INVERSA.md) está replicada en `src/core_bridge.rs`, `src/library.rs`, `src/import.rs`, `src/emulation.rs`, `src/mod_store.rs` y `src/ui/*`; no se consulta ni se termina `lichii.exe` ajeno.
+- *Herramientas → Claves del sistema…* (`src/keys.rs`, `src/ui/system_dialogs.rs`) gestiona `prod.keys` y `title.keys` propios en `config_dir()/keys`, los sincroniza con `config_dir()/core/lichii/keys`, detecta contenedores cifrados y ofrece diagnóstico de arranque.
+- No aparecen marcas de terceros en menús, título, arranque ni barra de juego.
 
-## Buscador propio de arte por ID
+## 7. Buscador propio de arte por ID
 
-`src/artwork.rs` + `src/ui/game_artwork_view.rs` implementan un buscador independiente (sin proxy compartido) que **analiza el `title_id` y busca automáticamente** (`ArtworkRequest::AutoById`):
+`src/artwork.rs` y `src/ui/game_artwork_view.rs` implementan un servicio sin proxy compartido. `ArtworkRequest::AutoById` recibe un `title_id` de 16 hexadecimales y consulta:
 
-- **nlib** (`api.nlib.cc/nx/<TID>?lang=es`, fallback `en`) como fuente primaria de metadatos e imágenes del título.
-- **Steam** (`storesearch` + `appdetails` + CDN) para carátulas, héroes, banners y capturas.
-- **SteamGridDB** con **clave personal** del usuario (`OnlineSource::PersonalKey`), sin servidor proxy de terceros.
-- Categorías `Iconos`, `Cuadrículas`, `Héroes`, `Banners` y **`Fotos`**, con reescalado a 600×900 para portadas 2:3 y hasta 3840×1600 para banners anchos, recorte y ajuste exactos antes de aplicarlos al juego.
-- Caché en `config_dir()/artwork/romaslator/{api,img,chosen}` con TTL de 7 días; permanece entre reinicios y sirve tanto al modal *Arte del juego* como al banner de fondo del juego seleccionado.
-- Transporte WinHTTP nativo con `HTTP_QUERY_FLAG_NUMBER` en `HTTP_QUERY_STATUS_CODE`, redirecciones y límites de tamaño (4 MiB JSON, 16 MiB imagen) para no bloquear la UI; las descargas corren en un worker (`ArtworkWorker`) y se aplican por `poll`.
+- **nlib** (`https://api.nlib.cc/nx/<TID>?lang=es`, respaldo `en`) como fuente primaria de metadatos, portada, banner y capturas.
+- **Steam** (`storesearch` + `appdetails` + CDN) y **SteamGridDB** con clave personal (`OnlineSource::PersonalKey`), sin servidor intermedio de terceros.
 
-## Actualizador
+Las categorías son `Grid`, `Icon`, `Hero`, `Banner` y `Photos`; las portadas se reescalan a 600×900 (2:3) y los banners hasta 3840×1600 conservando la proporción. Las respuestas y descargas se cachean en `config_dir()/artwork/romaslator/{api,img,chosen}` con TTL de 7 días. El transporte es WinHTTP nativo con `HTTP_QUERY_FLAG_NUMBER` sobre `HTTP_QUERY_STATUS_CODE`, límites de 4 MiB para JSON y 16 MiB para imágenes, y ejecución asíncrona mediante `ArtworkWorker` (`std::sync::mpsc`) aplicada en el bucle de UI por `poll()`. El banner elegido se dibuja en `Order::Background`, sobre el wallpaper y detrás de menús, paneles y modales.
 
-`src/updater.rs` + `src/ui/system_dialogs.rs`: consulta `/repos/ROMASIR-CODE/Romaslator-Rust-Switch/releases/latest`, compara versiones semver (`version_is_newer`), muestra el changelog y descarga el ZIP portable del release con límites y validación antes de aplicar el reemplazo. Accesible desde *Herramientas → Buscar actualizaciones…* y *Ayuda*.
+## 8. Actualizador
 
-## Qué incluye
+`src/updater.rs` y `src/ui/system_dialogs.rs`: consulta `/repos/ROMASIR-CODE/Romaslator-Rust-Switch/releases/latest`, valida la versión semver mediante `version_is_newer`, muestra el changelog y descarga el ZIP portable (límite 256 MiB) antes de sustituir el ejecutable mediante un helper temporal lanzado con `CREATE_NO_WINDOW`.
 
-### 1. Interfaz vectorial (barra de menús + barra lateral + 10 vistas)
+## 9. Componentes funcionales
 
-- **Barra de menús** (`Archivo`, `Emulación`, `Ver`, `Herramientas`, `Ayuda`) y **barra de herramientas** configurable: *Añadir juegos*, *Escanear*, *Iniciar* / *Detener* / *Pausa* / *Reanudar*, *Favoritos*, *Cuadrícula* / *Lista*, tamaño de portada y buscador.
-- **53 iconos vectoriales** dibujados en `src/icons.rs`, en todos los botones, menús y estados; ningún control depende de glifos Unicode ausentes en la fuente.
-- **Barra lateral**: filtros *Todos / Favoritos / Recientes* con contadores, carpetas de juegos, modo de consola, acceso a opciones, Amiibo y herramientas, y carpeta de guardados.
-- **Cuadrícula de portadas 2:3** con caché de texturas, **vista de lista** compacta, menú contextual con clic derecho y panel de detalles fijo.
-- **Hueco visible en el fondo para banners**: el banner del juego seleccionado se pinta en `Order::Background`, sobre el wallpaper y detrás de menús, paneles, opciones y modales, con difuminado al cambiar de selección.
+### 9.1. Interfaz y vistas
+
+Barra de menús (`Archivo`, `Emulación`, `Ver`, `Herramientas`, `Ayuda`), barra de herramientas configurable, barra lateral con filtros *Todos / Favoritos / Recientes*, cuadrícula de portadas 2:3, vista de lista y panel de detalles fijo. Los **54 símbolos vectoriales** de `src/icons.rs` cubren botones, menús y estados sin glifos Unicode.
 
 | Pestaña / vista | Módulo | Función |
 |---|---|---|
-| Biblioteca | `src/ui/library_view.rs` | Escaneo NSP/XCI/NRO/NCA/**NUP**, portadas 2:3, cuadrícula/lista, favoritos, búsqueda por nombre o ID, menú contextual, detalles y apertura de carpetas |
-| Opciones del emulador | `src/ui/options_view.rs` | Catálogo completo de 14 secciones INI (más de 200 claves), navegación por secciones, buscador, widgets tipados y pestaña Jugadores 0–9 |
-| Amiibo | `src/ui/amiibo_view.rs` | Bóveda NTAG215 de 540 bytes: importar, validar BCC0/BCC1, ID aleatorio, montar/desmontar, formatear con copia y restaurar copias |
-| Arte del juego | `src/ui/game_artwork_view.rs` | Modal de búsqueda automática por ID, galería local, categorías (incluidas *Fotos*), reescalado y fijación de banners al fondo |
-| Gráficos avanzados | `src/ui/advanced_graphics.rs` | **Frame-skip genérico global**, escalado, upscaler, frame generation, VSync, límite FPS, cachés, filtros, HDR, dithering, *GPU thread split*, *NX2 boost*, Fastmem y perfiles recomendados |
-| Colores y fondos | `src/ui/appearance_view.rs` | 6 paletas boscosas (predeterminada *Pino Mate*) + editor RGB de los 11 slots de color, radio de tarjetas, brillo/glow y control total del fondo |
-| Mod Store | `src/ui/mod_store_view.rs` | Catálogo JSON integrado o importado, búsqueda por categoría, instalación ZIP con SHA256 y activado global o por título |
-| Sistema y controles | `src/ui/system_view.rs` | Switch 1 / Switch 2, región, idioma, mando/movimiento, autoguardado, rutas, firmware/claves y ranuras de estado 1-8 |
+| Biblioteca | `src/ui/library_view.rs` | Escaneo NSP/XCI/NRO/NCA/NUP, favoritos, búsqueda por nombre o ID, menú contextual y detalles |
+| Opciones del emulador | `src/ui/options_view.rs` | 14 secciones INI, 289 especificaciones globales, buscador, widgets tipados y pestaña Jugadores 0–9 |
+| Amiibo | `src/ui/amiibo_view.rs` | Bóveda NTAG215 de 540 bytes: importar, validar BCC0/BCC1, ID aleatorio, montar, formatear con copia y restaurar |
+| Arte del juego | `src/ui/game_artwork_view.rs` | Búsqueda automática por ID, galería local, categorías, reescalado y fijación de banners |
+| Gráficos avanzados | `src/ui/advanced_graphics.rs` | Frame-skip adaptativo, escalado, upscaler, frame generation, VSync, límite FPS, HDR, *GPU thread split*, *NX2 boost* y Fastmem |
+| Colores y fondos | `src/ui/appearance_view.rs` | 6 paletas boscosas, editor RGB de 11 slots, radio de tarjetas, glow y control del fondo |
+| Mod Store | `src/ui/mod_store_view.rs` | Catálogo JSON, instalación ZIP con SHA256, activación global o por `title_id` |
+| Sistema y controles | `src/ui/system_view.rs` | Switch 1 / Switch 2, región, idioma, mando, audio, rutas, firmware/claves y ranuras 1–8 |
 | Importar perfil | `src/ui/import_view.rs` | Asistente de migración única (`Keep Old Data`, `Move`, `Link`, `Start fresh`) y carpeta portátil |
-| Registros y sesión | `src/ui/logs_view.rs` | Telemetría en vivo (FPS EMA, EMA ms, p95, saltos, presentados), log filtrable y editor de informe de compatibilidad |
-| Benchmark | `src/ui/benchmark_view.rs` | Perfilado de sesión, lectura de FPS del título y exportación JSON/CSV |
+| Registros y sesión | `src/ui/logs_view.rs` | Telemetría en vivo (FPS EMA, ms EMA, p95, saltos, presentados), log filtrable e informe de compatibilidad |
+| Benchmark | `src/ui/benchmark_view.rs` | Perfilado de sesión, comparación y exportación JSON/CSV |
 
-### 2. Catálogo completo de opciones
+### 9.2. Catálogo de opciones
 
-`src/options.rs` modela las 14 secciones del INI efectivo (`UI` marcada como `applies_to_core=false`), con enumeraciones canónicas, metadatos tipados, rangos, descripciones e icono por opción. `options::apply_options` escribe cada clave modificada con `clave\default=false`, incluidos los 10 jugadores (`0..9`), y sincroniza al arrancar con las claves que el núcleo ya tiene en su perfil.
+`src/options.rs` modela **14 secciones** del INI (`UI` marcada con `applies_to_core = false`), con **289 especificaciones globales** y **9 especificaciones por jugador** para los jugadores 0–9 (379 entradas configurables). Cada especificación declara tipo, valores canónicos, rango, descripción e icono. `apply_options` escribe `clave\\default=false` en cada valor modificado para que el núcleo respete la configuración efectiva, y `AppConfig::sync_core_options` sincroniza el catálogo con el INI existente al arrancar.
 
-### 3. Amiibo NTAG215
+### 9.3. Amiibo NTAG215
 
-`src/amiibo.rs`: bóveda en `%LOCALAPPDATA%\romaslator\amiibo`, validación estricta de 540 bytes y BCC0/BCC1, `AmiiboId` (series, versión, tipo de figura, numeración), creación de etiqueta en blanco, importación, formateo con copia de seguridad automática, restauración de la última copia y montaje junto a `Controls/random_amiibo_id`.
+`src/amiibo.rs` gestiona una bóveda de etiquetas de 540 bytes con validación de cabecera, `CC_BYTES` y BCC0/BCC1, cálculo de `AmiiboId` (series, versión, tipo de figura y numeración), creación de etiqueta en blanco, importación, montaje en la ruta esperada por el juego, formateo con copia automática y restauración de la copia más reciente.
 
-### 4. Fondos de pantalla
+### 9.4. Fondos de pantalla
 
-`src/wallpaper.rs` + `src/html_wallpaper.rs`:
+`src/wallpaper.rs` y `src/html_wallpaper.rs` soportan: **Pino Mate uniforme** (`PINE_RGB = [25, 56, 38]`, textura 8×8 sin repaints), **bosque procedimental** (560×360 a 4 Hz), **imagen** PNG/JPEG/WebP/BMP, **GIF animado** hasta 120 fotogramas y **HTML/CSS/SVG local** (2048×2048, sin URLs externas). Ajustes de opacidad, desenfoque, brillo, zoom, offset, tinte, paralaje, velocidad y ajuste *Cover / Contain / Stretch / Tile*, con caché invalidada por `mtime`.
 
-- **Pino mate uniforme** (`render_pine`, `PINE_RGB = [25, 56, 38]`), predeterminado: textura 8×8 sin animación ni repaints.
-- **Bosque nativo procedimental** (`render_forest`), opcional: textura 560×360, animación a 4 Hz con `dt` real.
-- **Imagen** PNG / JPEG / WebP / BMP y **GIF animado** hasta 120 fotogramas con retardo por fotograma.
-- **HTML / CSS / SVG local** (`assets/wallpaper_forest.html`, `wallpaper_matte.html`, `wallpaper_moss.html`, `wallpaper_night.html`), con recarga automática al cambiar el archivo; las URLs externas se ignoran.
-- Ajustes: opacidad, desenfoque, brillo, zoom, offset X/Y, tinte + intensidad, paralaje con el ratón, velocidad de animación y *Cover / Contain / Stretch / Tile*.
+### 9.5. Frame-skip genérico global
 
-### 5. Frame-skip genérico global (sin tablas por juego)
+`src/frameskip.rs` opera sobre la telemetría real del núcleo sin tablas por juego: ventana deslizante de 16–512 muestras, EMA y p95 recalculado cada 8 frames, histeresis en ms y rachas de frames lentos/rápidos, *spike boost* sobre p95, modos `Off`, `Manual`, `Auto`, `AutoAggressive` y `Eco`, compensación de delta-time, *input-latency guard* (+15 %), aprendizaje por `title_id` (hasta 512 títulos) como *warm start* y tope efectivo de 12 saltos. `core_bridge::apply_frameskip_settings` traduce la selección a claves reales del núcleo y `RomaslatorApp::apply_live_frameskip` permite aplicarla en caliente.
 
-En **Gráficos avanzados**, ejecutado por `src/frameskip.rs` y alimentado por la telemetría real del núcleo:
+### 9.6. Mod Store y ciclo de sesión
 
-- Ventana deslizante de tiempos reales de entrega (16–512 muestras), **EMA** y **percentil p95** recalculado cada 8 frames.
-- **Histeresis** en ms + rachas de frames lentos/rápidos para subir/bajar la cadencia sin oscilación.
-- **Spike boost** sobre p95, modos `Off`, `Manual`, `Auto`, `AutoAggressive`, `Eco`.
-- **Compensación de delta-time**: el tiempo acumulado durante los frames saltados se entrega al frame presentado.
-- **Input-latency guard**: amplía el presupuesto un 15 % cuando hay entrada activa.
-- **Aprendizaje por título**: perfil EMA de saltos por `title_id` (hasta 512 títulos) usado como *warm start*.
-- Límite efectivo derivado de `target_fps` y `min_fps_floor`, tope 12.
+`src/mod_store.rs` instala ZIP en directorio `.tmp_*` con verificación SHA256, límites de 512 MiB comprimidos / 2 GiB descomprimidos / 4096 entradas y saneamiento contra *path traversal*; admite activación global o por `title_id` y respeta la jerarquía `load/<TITLE_ID>`. `src/emulation.rs` construye `CoreSettings` y `src/core_bridge.rs` gobierna el INI fusionado, el arranque aislado, la geometría Win32, los atajos y el retorno a la biblioteca.
 
-### 6. Mod Store y ciclo de sesión
-
-`src/mod_store.rs` + `assets/mod_catalog.json`: instalación atómica en directorio `.tmp_*` con verificación SHA256, límites de tamaño y entradas, saneamiento contra *path traversal*, activado global o por `title_id`, y capa de rutas efectivas que respeta `load/<TITLE_ID>`.
-
-`src/emulation.rs` construye `CoreSettings` (global + overrides por juego) y `src/core_bridge.rs` genera el INI, lanza el núcleo aislado sin consola, controla la geometría del hijo por Win32, gestiona los atajos y el retorno a la biblioteca sin tocar procesos ajenos.
-
-## Estructura del repositorio
+## 10. Estructura del repositorio
 
 ```text
 romaslator/
-├── Cargo.toml                    Manifiesto, versión 1.0.4, licencia GPL-3.0-only
-├── Cargo.lock                    Árbol de dependencias fijado
-├── README.md                     Esta guía
+├── Cargo.toml                    Manifiesto 1.0.4, edición 2021, GPL-3.0-only
+├── Cargo.lock                    Grafo de dependencias fijado
+├── README.md                     Registro técnico principal
 ├── TODO.md                       Trabajo pendiente y hoja de ruta
 ├── LICENSE                       Aviso SPDX GPL-3.0-only
-├── .gitignore                    Exclusiones de build y datos de usuario
+├── .gitignore                    Exclusiones de compilación y datos de usuario
+├── build.rs                      Recursos WIN32 del ejecutable (winresource)
 ├── assets/
 │   ├── mod_catalog.json          Catálogo inicial del Mod Store (6 entradas)
-│   ├── wallpaper_forest.html     Ejemplo de fondo HTML/CSS/SVG
+│   ├── wallpaper_{forest,matte,moss,night}.html   Fondos HTML/CSS/SVG
 │   ├── icon_source.jpg           Imagen base adaptada del icono
-│   ├── romaslator.ico            Icono multi-tamaño (16/32/64/256/512)
+│   ├── romaslator.ico            Icono multi-resolución (16/32/64/256/512)
 │   └── romaslator_{16,32,64,256,512}.png
 ├── docs/
-│   ├── screenshots/              Capturas recortadas de las vistas y de Star Fox en ejecución
-│   ├── ARQUITECTURA.md           Flujo de datos, capas y contratos
-│   ├── ARCHIVOS.md               Inventario de cada archivo y sección
-│   ├── FUNCIONES.md              Inventario de cada struct, enum y función
-│   └── INGENIERIA_INVERSA.md     Análisis técnico y decisiones de adaptación
+│   ├── screenshots/              Diez capturas validadas de vistas y partida
+│   ├── ARQUITECTURA.md           Capas, arranque, ciclo por frame y persistencia
+│   ├── ARCHIVOS.md               Inventario de archivos, líneas y secciones
+│   ├── FUNCIONES.md              Catálogo de tipos y funciones públicas
+│   ├── INGENIERIA_INVERSA.md     Análisis de referencia y decisiones de adaptación
+│   └── ASISTENCIA_IA.md          Registro de intervención del modelo Big Pickle
 └── src/
-    ├── main.rs                   Punto de entrada del ejecutable, sin consola
-    ├── lib.rs                    Declaración de los módulos núcleo + ui
+    ├── main.rs                   Punto de entrada sin consola, CLI y tracing
+    ├── lib.rs                    Declaración de los 19 módulos públicos + ui
     ├── config.rs                 Configuración persistente y rutas
-    ├── core_bridge.rs            Puente al núcleo, INI fusionado, aislamiento, Win32 y watcher de ID
-    ├── options.rs                Catálogo completo de opciones del INI
-    ├── amiibo.rs                 Bóveda NTAG215 y montaje
-    ├── artwork.rs                Buscador propio por ID (nlib, Steam, SGDB) y galería local
-    ├── banner.rs                 Banners del juego seleccionado y crossfade
-    ├── benchmark.rs              Perfilado y telemetría de la sesión
-    ├── frameskip.rs              Motor adaptativo global de frame-skip
-    ├── icons.rs                  Catálogo de 53 iconos vectoriales y widgets
-    ├── theme.rs                  Paletas boscosas y estilo egui compacto
-    ├── wallpaper.rs              Motor de fondos, hueco de banner y bosque procedural
-    ├── html_wallpaper.rs         Rasterizador del subconjunto HTML/CSS/SVG
-    ├── library.rs                Escáner y metadatos de juegos
-    ├── mod_store.rs              Catálogo, instalación ZIP y overlays
-    ├── import.rs                 Detección y migración única de perfiles
+    ├── core_bridge.rs            INI fusionado, aislamiento, Win32 y watcher de ID
+    ├── options.rs                Catálogo de 14 secciones y 379 entradas
+    ├── emulation.rs              Sesión, CoreSettings, CLI e informe de compatibilidad
     ├── keys.rs                   Claves propias, sincronización y diagnóstico
-    ├── updater.rs                Comprobación y aplicación de releases de GitHub
-    ├── audio.rs                  Audio WASAPI/Cubeb y control en vivo
-    ├── emulation.rs              Sesión, CLI y compatibilidad
-    └── ui/
-        ├── mod.rs                RomaslatorApp, AppTab, eframe::App
-        ├── menu_bar.rs           Menús, toolbar, barra lateral, estado y acciones
-        ├── game_bar.rs           Barra compacta integrada sobre el juego
-        ├── game_artwork_view.rs  Modal «Arte del juego»
-        ├── system_dialogs.rs     Diálogos de actualización y claves del sistema
-        ├── benchmark_view.rs     Vista Benchmark
-        ├── library_view.rs       Vista Biblioteca
-        ├── options_view.rs       Vista del catálogo completo de opciones
-        ├── amiibo_view.rs        Vista del panel Amiibo
-        ├── advanced_graphics.rs  Vista Gráficos avanzados
-        ├── appearance_view.rs    Vista Colores y fondos
-        ├── mod_store_view.rs     Vista Mod Store
-        ├── system_view.rs        Vista Sistema y controles
-        ├── import_view.rs        Vista y asistente Importar perfil
-        └── logs_view.rs          Vista Registros e informe
+    ├── updater.rs                Comprobación y aplicación de releases
+    ├── artwork.rs                Buscador por ID (nlib, Steam, SGDB) y caché
+    ├── banner.rs                 Banner fijado al juego seleccionado y crossfade
+    ├── library.rs                Escáner, formatos, `title_id` y portadas
+    ├── import.rs                 Detección y migración única de perfiles
+    ├── mod_store.rs              Catálogo, instalación ZIP y rutas efectivas
+    ├── amiibo.rs                 Bóveda NTAG215 y montaje
+    ├── frameskip.rs              Motor adaptativo global de frame-skip
+    ├── audio.rs                  Control WASAPI en vivo y dispositivos
+    ├── theme.rs                  Paletas boscosas y estilo egui
+    ├── wallpaper.rs              Motor de fondos y hueco de banner
+    ├── html_wallpaper.rs         Rasterizador del subconjunto HTML/CSS/SVG
+    ├── icons.rs                  54 símbolos vectoriales y widgets
+    ├── benchmark.rs              Perfilado y exportación de resultados
+    └── ui/                       16 archivos: aplicación, barra de menús,
+                                  barra del juego, diálogos y 11 vistas
 ```
 
-## Documentación
+## 11. Documentación
 
-- [`docs/ARQUITECTURA.md`](docs/ARQUITECTURA.md) — capas, flujo de arranque, flujo de frame, persistencia y límites.
-- [`docs/ARCHIVOS.md`](docs/ARCHIVOS.md) — cada archivo, sección, constante y asset.
-- [`docs/FUNCIONES.md`](docs/FUNCIONES.md) — cada struct, enum, método y función pública con su contrato.
-- [`docs/INGENIERIA_INVERSA.md`](docs/INGENIERIA_INVERSA.md) — arquitectura de referencia, ingeniería inversa de procesos y decisiones de adaptación.
-- [`TODO.md`](TODO.md) — trabajo pendiente y hoja de ruta.
+- [`docs/ARQUITECTURA.md`](docs/ARQUITECTURA.md) — capas, arranque secuencial, flujos de frame y dibujo, ciclo de sesión, persistencia y límites.
+- [`docs/ARCHIVOS.md`](docs/ARCHIVOS.md) — inventario de cada archivo, número de líneas y secciones.
+- [`docs/FUNCIONES.md`](docs/FUNCIONES.md) — catálogo de tipos, constantes y funciones públicas con su contrato.
+- [`docs/INGENIERIA_INVERSA.md`](docs/INGENIERIA_INVERSA.md) — análisis del comportamiento de referencia, mapeo a Rust y decisiones de diseño.
+- [`docs/ASISTENCIA_IA.md`](docs/ASISTENCIA_IA.md) — declaración de uso del modelo **Big Pickle** y enumeración de los puntos concretos de intervención.
+- [`TODO.md`](TODO.md) — trabajo abierto ordenado por dependencia técnica.
 
-## Datos de usuario
+## 12. Asistencia de IA
 
-En Windows: `%LOCALAPPDATA%\romaslator\romaslator.json` (configuración), `%LOCALAPPDATA%\romaslator\` (saves, mods, cache, capturas, sdcard, arte, claves y bóveda Amiibo), `%LOCALAPPDATA%\romaslator\core\lichii\` (estado aislado del núcleo) y `~\Romaslator Games` (ROMs). `%APPDATA%\romaslator` queda como unión al directorio local para compatibilidad con perfiles previos, pero Romaslator no depende de ella. La configuración se guarda de forma atómica vía `.json.tmp` + renombrado; si el JSON se corrompe se respalda a `.json.bak` y se restauran los valores por defecto. `--config <ruta>` redirige toda la configuración a otro archivo.
+El desarrollo de Romaslator contó con asistencia del modelo **Big Pickle** en tareas delimitadas de arquitectura, implementación, depuración, verificación y documentación. La enumeración detallada de los módulos, decisiones, incidencias resueltas y pruebas asociadas consta en [`docs/ASISTENCIA_IA.md`](docs/ASISTENCIA_IA.md). La revisión técnica, las decisiones de alcance y la validación sobre ejecuciones reales corresponden al autor del proyecto.
 
-## Licencia
+## 13. Datos de usuario
 
-`GPL-3.0-only` — ver [`LICENSE`](LICENSE). El icono se adapta a partir de la imagen pública indicada en el expediente del proyecto; el resto del código y los assets son originales de Romaslator.
+En Windows: `%LOCALAPPDATA%\romaslator\romaslator.json` (configuración), `%LOCALAPPDATA%\romaslator\` (saves, mods, cache, capturas, sdcard, arte, claves y bóveda Amiibo), `%LOCALAPPDATA%\romaslator\core\lichii\` (estado aislado del núcleo) y `~\Romaslator Games` (ROMs). `%APPDATA%\romaslator` permanece como punto de reparse para compatibilidad con perfiles previos, pero `config_dir()` detecta la condición y resuelve a `%LOCALAPPDATA%\romaslator`, sin depender de la unión. La configuración se guarda de forma atómica mediante `.json.tmp` + renombrado; si el JSON se corrompe, se respalda a `.json.bak` y se restauran los valores por defecto. `--config <ruta>` redirige la configuración a otro archivo.
+
+## 14. Licencia
+
+`GPL-3.0-only` — ver [`LICENSE`](LICENSE). El icono se adapta a partir de la imagen pública indicada en el expediente del proyecto; el resto del código y los recursos son originales de Romaslator.

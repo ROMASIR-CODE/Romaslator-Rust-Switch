@@ -1,338 +1,958 @@
-# Catálogo de funciones, tipos y constantes
+# Catálogo de tipos y funciones públicas
 
-Inventario completo de cada `struct`, `enum`, `const`, `static`, `trait` y función del proyecto, agrupado por archivo. Las firmas son las del código fuente compilado (`cargo test` 39/39).
+**Versión documentada:** 1.0.4 · **Fuente:** declaraciones `pub` extraídas directamente de los 36 archivos de `src/`.
+
+Cada entrada conserva la firma literal del código fuente y el número de línea. Los contratos de comportamiento, los límites y el orden de ejecución se describen en [`ARQUITECTURA.md`](ARQUITECTURA.md). Las declaraciones FFI de Win32 y COM se agrupan al final de los módulos que las contienen.
 
 ---
 
-## `src/main.rs`
+## `src/amiibo.rs`
 
-| Símbolo | Firma / tipo | Contrato |
-|---|---|---|
-| `ICON_PNG` | `const &[u8]` | PNG 256×256 embebido desde `assets/romaslator_256.png` para `egui::IconData`. |
-| `attach_console` | `fn()` (Windows) | Enlaza la consola padre solo para `--version`/`--help`; el arranque normal usa `windows_subsystem = "windows"` y no abre terminal. |
-| `main` | `fn main() -> eframe::Result<()>` | Parsea CLI, atiende `-h`/`-v` con `attach_console`, inicializa `tracing_subscriber`, construye `NativeOptions` con `menu_viewport_size()` adaptada al DPI (mínimo 720×480), icono y título, llama `eframe::run_native` y, si hay ruta de juego, lo añade a la biblioteca y lanza `launch_selected`. |
+Bóveda de etiquetas NTAG215 de 540 bytes. Valida la cabecera y los bytes BCC0/BCC1, calcula `AmiiboId`, importa, formatea con copia de seguridad automática, restaura copias y monta la etiqueta en la ruta esperada por el juego.
 
-## `src/lib.rs`
+### Constantes y estáticos
 
-Declaraciones públicas: `amiibo`, `artwork`, `banner`, `benchmark`, `config`, `core_bridge`, `emulation`, `frameskip`, `html_wallpaper`, `icons`, `import`, `library`, `mod_store`, `options`, `theme`, `ui`, `wallpaper`.
+- `L11: pub const NTAG215_SIZE: usize = 540`
+- `L12: pub const CC_OFFSET: usize = 0x0C`
+- `L13: pub const CC_BYTES: [u8; 4] = [0xF1, 0x10, 0xFF, 0xEE]`
+- `L14: pub const AMIIBO_ID_OFFSET: usize = 0x54`
+- `L15: pub const AMIIBO_ID_LEN: usize = 8`
+- `L16: pub const MAX_TAG_BYTES: usize = 64 * 1024`
+
+### Tipos
+
+- `L19: pub struct AmiiboId`
+- `L50: pub struct TagInfo`
+- `L60: pub struct AmiiboState`
+- `L67: pub enum AmiiboError`
+
+### Funciones y métodos
+
+- `L28: pub fn parse(bytes: &[u8; 8]) -> Self`
+- `L38: pub fn hex(&self) -> String`
+- `L95: pub fn uid_of(data: &[u8; NTAG215_SIZE]) -> [u8; 7]`
+- `L99: pub fn validate(data: &[u8]) -> Result<(), AmiiboError>`
+- `L126: pub fn normalise(data: &[u8]) -> Result<[u8; NTAG215_SIZE], AmiiboError>`
+- `L135: pub fn blank_tag() -> [u8; NTAG215_SIZE]`
+- `L161: pub fn amiibo_id_of(data: &[u8; NTAG215_SIZE]) -> AmiiboId`
+- `L167: pub fn is_formatted(data: &[u8; NTAG215_SIZE]) -> bool`
+- `L171: pub fn vault_dir() -> PathBuf`
+- `L175: pub fn mount_dir() -> PathBuf`
+- `L179: pub fn backup_dir() -> PathBuf`
+- `L183: pub fn ensure_dirs() -> std::io::Result<()>`
+- `L190: pub fn import_file(source: &Path) -> Result<TagInfo, AmiiboError>`
+- `L203: pub fn describe(path: PathBuf) -> Result<TagInfo, AmiiboError>`
+- `L217: pub fn list_tags() -> Vec<TagInfo>`
+- `L235: pub fn format_tag(path: &Path) -> Result<PathBuf, AmiiboError>`
+- `L247: pub fn restore_latest(name: &str) -> Result<PathBuf, AmiiboError>`
+- `L268: pub fn list_backups() -> Vec<String>`
+- `L281: pub fn mount(name: &str) -> Result<PathBuf, AmiiboError>`
+- `L291: pub fn unmount()`
+- `L295: pub fn mounted_tag() -> Option<PathBuf>`
+
+---
+
+## `src/artwork.rs`
+
+Buscador de arte por `title_id` sin proxy compartido: nlib, Steam y SteamGridDB con clave personal. Gestiona categorías, caché con TTL de 7 días, Transporte WinHTTP nativo con `HTTP_QUERY_FLAG_NUMBER`, reescalado y worker `mpsc` para no bloquear la interfaz.
+
+### Constantes y estáticos
+
+- `L24: pub const SGDB_ORIGIN: &str = "https://www.steamgriddb.com"`
+- `L25: pub const SGDB_API_PREFIX: &str = "/api/v2"`
+- `L26: pub const NLIB_ORIGIN: &str = "https://api.nlib.cc"`
+- `L27: pub const STEAM_STORE_ORIGIN: &str = "https://store.steampowered.com"`
+- `L28: pub const STEAM_CDN_ORIGINS: [&str; 2] = ["https://shared.fastly.steamstatic.com/store_item_assets/steam/apps", "https://cdn.akamai.steamstatic.com/steam/apps", ]`
+
+### Tipos
+
+- `L46: pub enum ArtworkCategory`
+- `L109: pub struct ArtworkItem`
+- `L119: pub enum ArtworkRequest`
+- `L128: pub enum ArtworkReply`
+- `L143: pub struct ArtworkWorker`
+
+### Funciones y métodos
+
+- `L56: pub fn label(self) -> &'static str`
+- `L66: pub fn endpoint(self) -> &'static str`
+- `L76: pub fn query(self) -> &'static str`
+- `L86: pub fn file_stem(self) -> &'static str`
+- `L156: pub fn new() -> Self`
+- `L161: pub fn is_busy(&self) -> bool`
+- `L165: pub fn submit(&mut self, req: ArtworkRequest) -> bool`
+- `L178: pub fn poll(&mut self) -> Option<ArtworkReply>`
+- `L343: pub fn is_title_id(s: &str) -> bool`
+- `L736: pub fn custom_dir(title_id: &str) -> PathBuf`
+- `L740: pub fn custom_icon_path(title_id: &str) -> Option<PathBuf>`
+- `L750: pub fn custom_banner_path(title_id: &str) -> Option<PathBuf>`
+- `L760: pub fn chosen_game_id(title_id: &str) -> Option<u64>`
+- `L765: pub fn remember_game_id(title_id: &str, game_id: u64)`
+- `L847: pub fn import_local_icon(title_id: &str, src: &Path) -> Result<PathBuf, String>`
+- `L855: pub fn import_local_banner(title_id: &str, src: &Path) -> Result<PathBuf, String>`
+- `L864: pub fn remove_local_icon(title_id: &str)`
+- `L870: pub fn remove_local_banner(title_id: &str)`
+- `L906: pub fn refresh_cover_for(title_id: &str, title: &str) -> Option<PathBuf>`
+- `L910: pub fn artwork_origin_label(cfg: &AppConfig) -> &'static str`
+- `L919: pub fn decode_thumb(bytes: &[u8]) -> Option<egui::ColorImage>`
+- `L970: pub fn http_get(url: &str, headers: &[(String, String)], limit: usize) -> Result<(u16, Vec<u8>), String>`
+- `L1078: pub fn http_get(_url: &str, _headers: &[(String, String)], _limit: usize) -> Result<(u16, Vec<u8>), String>`
+
+---
+
+## `src/audio.rs`
+
+Control de volumen y silencio en vivo sobre la sesión WASAPI del PID del núcleo y enumeración de dispositivos de salida mediante FFI directa contra `ole32`, sin crates adicionales.
+
+### Constantes y estáticos
+
+- `L21: pub const fn new(data1: u32, data2: u16, data3: u16, data4: [u8; 8]) -> Self`
+
+### Tipos
+
+- `L13: pub struct Guid`
+- `L28: pub struct PropKey`
+- `L36: pub struct PropVariant`
+
+### Funciones y métodos
+
+- `L48: pub fn CoUninitialize()`
+- `L56: pub fn CoTaskMemFree(pv: *mut c_void)`
+- `L198: pub fn set_process_volume(pid: u32, volume: f32, muted: bool) -> bool`
+- `L257: pub fn output_devices() -> Vec<String>`
+- `L312: pub fn set_process_volume(pid: u32, volume: f32, muted: bool) -> bool`
+- `L317: pub fn set_process_volume(_pid: u32, _volume: f32, _muted: bool) -> bool`
+- `L322: pub fn output_devices() -> Vec<String>`
+- `L327: pub fn output_devices() -> Vec<String>`
+
+### Declaraciones FFI
+
+- `L47: pub fn CoInitializeEx(pv_reserved: *mut c_void, dw_co_init: u32) -> i32`
+- `L49: pub fn CoCreateInstance(rclsid: *const Guid, punk_outer: *mut c_void, dw_cls_ctx: u32, riid: *const Guid, ppv: *mut *mut c_void, ) -> i32`
+
+---
+
+## `src/banner.rs`
+
+Gestor del banner del juego seleccionado. Fija `preferred_path`, desactiva la rotación automática, aplica crossfade al cambiar de selección y acepta exclusivamente arte ancho (`w/h >= 1.35`).
+
+### Tipos
+
+- `L25: pub struct BannerEngine`
+
+### Funciones y métodos
+
+- `L45: pub fn new() -> Self`
+- `L62: pub fn select_path(&mut self, path: Option<PathBuf>)`
+- `L91: pub fn invalidate(&mut self)`
+- `L95: pub fn count(&self) -> usize`
+- `L99: pub fn rescan(&mut self)`
+- `L156: pub fn paint(&mut self, ctx: &egui::Context, rect: egui::Rect, cfg: &BannerConfig, adjust: &WallpaperAdjust, dt: f32, layer: egui::LayerId, )`
+- `L360: pub fn banner_for_game(game: &GameEntry) -> Option<PathBuf>`
+
+---
+
+## `src/benchmark.rs`
+
+Perfilado de sesiones y comparación de resultados, con lectura de FPS del núcleo y exportación en formato CSV.
+
+### Tipos
+
+- `L20: pub struct BenchmarkSample`
+- `L27: pub struct BenchmarkRun`
+- `L45: pub struct BenchmarkComparison`
+
+### Funciones y métodos
+
+- `L55: pub fn summary(&self) -> String`
+- `L66: pub fn to_csv(&self) -> String`
+- `L229: pub fn run_comparison(settings: &CoreSettings, cli: &CliArgs, core: &Path, duration_s: f32, ) -> Result<BenchmarkComparison, String>`
 
 ---
 
 ## `src/config.rs`
 
-| Símbolo | Firma / tipo | Contrato |
-|---|---|---|
-| `CONFIG_OVERRIDE` | `static Mutex<Option<PathBuf>>` | Ruta alternativa fijada por `--config`. |
-| `PathConfig` | `struct` | 8 `PathBuf`: `roms_dir`, `firmware_dir`, `keys_dir`, `saves_dir`, `mods_dir`, `cache_dir`, `screenshots_dir`, `sd_card_dir`. Por defecto ROMs en `~/Romaslator Games` y el resto bajo `config_dir()`. |
-| `set_config_override` | `pub fn(path: PathBuf)` | Guarda la ruta de `--config` antes de `AppConfig::load`. |
-| `config_dir` | `pub fn() -> PathBuf` | Directorio padre del `--config`, o `%APPDATA%\romaslator`. |
-| `data_dir` | `pub fn() -> PathBuf` | `%LOCALAPPDATA%\romaslator`. |
-| `Upscaler` | `enum { None, DLSS, FSR, Bilinear, Nearest }` | `label(self) -> &'static str` devuelve el nombre en interfaz. |
-| `ConsoleMode` | `enum { Switch1, Switch2 }` | `label(self)` → `"Nintendo Switch"` / `"Nintendo Switch 2"`. |
-| `GraphicsConfig` | `struct` | 22 campos: `resolution_scale`, `upscaler`, `frame_generation`, `vsync`, `fps_limit`, `async_shader_compilation`, `pipeline_cache`, `shader_cache`, `texture_filter`, `anisotropic_filtering`, `anti_aliasing`, `gpu_thread_split`, `nx2_boost`, `cpu_thread_count`, `fast_memcpy`, `disable_surface_cache`, `renderer_backend`, `hdr`, `dithering`, `docked_mode`, `show_performance_overlay`, `frameskip: FrameSkipConfig`. Default: FSR, 1.0×, 60 FPS, GPU split y NX2 boost activos, `FrameSkipConfig::default()`. |
-| `SystemConfig` | `struct` | 20 campos: los 14 originales más `audio_device`, `audio_muted`, `mute_when_in_background`, `system_sound_index`, `audio_configured`. Única fuente de verdad de las 7 claves propias de audio (`audio_engine_id`, `audio_engine_label`, `effective_audio_muted`, `owns_core_key`, `apply_owned_option`, `owned_option_value`). Default: Switch 2, Europe, Español, motor `Auto` (Cubeb/WASAPI), dispositivo `auto`, volumen `1.0`, sin silencio, tonos del sistema `1`. `migrate_audio` adapta perfiles antiguos con motor nulo o volumen 0. |
-| `ThemeConfig` | `struct` | `preset` (*Pino Mate* por defecto), `palette: Palette`, `wallpaper: WallpaperConfig`, `card_radius`, `show_header_glow`, `dim_inactive_cards`. |
-| `ModStoreConfig` | `struct` | `catalog_url`, `auto_check_updates`, `installed`, `enabled`. |
-| `BannerConfig` | `struct` | `enabled`, `interval_seconds`, `crossfade_seconds`, `banner_height`, `inset`, `blur`, `dim`, `show_in_library`, `show_in_any_wallpaper` y ajustes de color. |
-| `ArtworkConfig` | `struct` | Claves y proxy opcionales para búsqueda en línea, `show_library_banner`, `banner_height` y `allow_online_lookup`. |
-| `UiCustomization` | `struct` | `banners: BannerConfig` y `artwork: ArtworkConfig`. |
-| `AmiiboState` | `struct` | Estado persistente de la bóveda Amiibo. |
-| `AppConfig` | `struct` | Raíz: `paths`, `graphics`, `system`, `theme`, `mod_store`, `library_roots`, `favorite_titles`, `accent_override: Option<Rgb>`, `log_level`, `core_executable`, `launch_fullscreen`, `hide_window_on_launch`, `core_options`, `amiibo`, `customization`. |
-| `AppConfig::config_file` | `pub fn() -> PathBuf` | `--config` o `config_dir()/romaslator.json`. |
-| `AppConfig::load` | `pub fn() -> Self` | Si el JSON está corrupto, copia a `.json.bak` y devuelve `default()`. |
-| `AppConfig::save` | `pub fn(&self) -> Result<(), String>` | Escritura atómica a `.json.tmp` + `rename`. |
-| `AppConfig::ensure_directories` | `pub fn(&self)` | Crea las 8 rutas de `PathConfig` y `config_dir()`. |
+Configuración persistente y resolución de rutas. Detecta puntos de reparse en `%APPDATA%\romaslator`, guarda de forma atómica (`.json.tmp`), respalda configuraciones corruptas (`.json.bak`), modela todas las secciones de `AppConfig` y sincroniza las opciones propias con el INI efectivo.
 
----
+### Tipos
 
-## `src/theme.rs`
+- `L11: pub struct PathConfig`
+- `L111: pub enum Upscaler`
+- `L132: pub enum ConsoleMode`
+- `L147: pub struct GraphicsConfig`
+- `L205: pub struct SystemConfig`
+- `L381: pub struct ThemeConfig`
+- `L404: pub struct BannerConfig`
+- `L448: pub struct ArtworkConfig`
+- `L471: pub struct UiCustomization`
+- `L491: pub struct ModStoreConfig`
+- `L510: pub struct AppConfig`
 
-| Símbolo | Firma / tipo | Contrato |
-|---|---|---|
-| `Rgb` | `struct Rgb(pub u8, pub u8, pub u8)` | `color(self) -> egui::Color32`; `alpha(self, a: u8) -> egui::Color32` premultiplicado. |
-| `Palette` | `struct` | 11 slots editables: `name`, `window_bg`, `panel_bg`, `card_bg`, `menu_accent`, `button_bg`, `selected_bg`, `text`, `muted_text`, `border`, `glow`. |
-| `Palette::presets` | `pub fn() -> Vec<Palette>` | 6 paletas boscosas: *Pino Mate* (predeterminada), *Bosque Profundo*, *Musgo y Roble*, *Claro del Bosque*, *Noche de Pinares*, *Helecho*. |
-| `Palette::default_pine` | `pub fn() -> Self` | Primera paleta (*Pino Mate*): `window_bg [21,47,32]`, `panel_bg [27,56,39]`, `card_bg [34,66,46]`, `glow [152,212,162]`. |
-| `Palette::default_forest` | `pub fn() -> Self` | delega en `default_pine()`. |
-| `Palette::join` | `pub fn(&self, other: &Palette) -> Palette` | Combina nombre y slots de `other` sobre la base. |
-| `Palette::apply` | `pub fn(&self, ctx: &egui::Context)` | Construye `egui::Visuals` oscuro con colores del bosque, selección, botones, bordes y espaciado. |
-| `rgb_field` | `pub fn(ui: &mut egui::Ui, label: &str, value: &mut Rgb) -> bool` | Editor `color_edit_button_srgb` + hexadecimal; devuelve `true` si cambió. |
+### Funciones y métodos
 
----
-
-## `src/wallpaper.rs`
-
-| Símbolo | Firma / tipo | Contrato |
-|---|---|---|
-| `PINE_RGB` | `const [u8; 3]` | `[25, 56, 38]`: verde pino mate uniforme del fondo predeterminado. |
-| `MAX_W`, `MAX_H`, `FOREST_MAX_W`, `FOREST_MAX_H`, `MAX_GIF_FRAMES` | `const u32`, `const u32`, `const u32`, `const u32`, `const usize` | 1600, 1000, 560, 360, 120. |
-| `WallpaperKind` | `enum { Pine, Forest, Image, Gif, Html, None }` | `label(self) -> &'static str`. |
-| `WallpaperFit` | `enum { Cover, Contain, Stretch, Tile }` | `label(self) -> &'static str`. |
-| `WallpaperAdjust` | `struct` | `opacity`, `blur`, `brightness`, `zoom`, `offset_x`, `offset_y`, `tint: Rgb`, `tint_strength`, `parallax`, `animation_speed`, `fit`, `animate_forest`. Default: opacidad 1.0, tinte pino al 0 %, sin paralaje ni animación. |
-| `WallpaperConfig` | `struct` | `kind`, `path: Option<PathBuf>`, `adjust`. Default: `WallpaperKind::Pine` (pino mate). |
-| `render_pine` | `pub fn(w: u32, h: u32) -> RgbaImage` | Textura uniforme 8×8 de `PINE_RGB`, sin ruido ni animación. |
-| `WallpaperEngine` | `struct` | `texture`, `cache_key`, `gif_frames`, `gif_delays`, `gif_index`, `gif_timer`, `forest_clock`, `last_error`, `last_reload`, `source_mtime`. |
-| `WallpaperEngine::new` / `Default` | `pub fn() -> Self` | Motor sin textura cargada, `last_reload` hace 10 s. |
-| `WallpaperEngine::error` | `pub fn(&self) -> Option<&str>` | Último error de carga. |
-| `WallpaperEngine::invalidate` | `pub fn(&mut self)` | Limpia caché y frames GIF para recargar. |
-| `WallpaperEngine::paint` | `pub fn(&mut self, ctx: &egui::Context, rect: egui::Rect, cfg: &WallpaperConfig, dt: f32, pointer: Option<egui::Vec2>)` | Dibuja en `LayerId::background()` a pantalla completa: para `Pine` genera una textura 8×8 cacheada sin repaints, anima GIF o bosque a 4 Hz, detecta cambios por `mtime`/`cache_key`, aplica ajustes, paralaje y UV de zoom; en error hace fallback al bosque. |
-| `load_source` | `fn(&mut self, cfg: &WallpaperConfig, target: (u32, u32)) -> Result<RgbaImage, String>` | Despacha bosque, imagen/GIF/HTML; recarga HTML vía `render_html_wallpaper`. |
-| `load_gif` | `fn(&mut self, path: &PathBuf, target: (u32, u32)) -> Result<RgbaImage, String>` | Decodifica hasta 120 frames con `gif::DecodeOptions` y sus retardos. |
-| `fit_dimensions` | `fn(w: u32, h: u32, max_w: u32, max_h: u32) -> (u32, u32)` | Escala manteniendo proporción sin ampliar. |
-| `to_color_image` | `fn(&RgbaImage) -> egui::ColorImage` | Conversión a `ColorImage::from_rgba_unmultiplied`. |
-| `adjust_image` | `fn(&RgbaImage, &WallpaperAdjust) -> RgbaImage` | Aplica `box_blur`, brillo y tinte por píxel. |
-| `tile_image` | `fn(&RgbaImage, w: u32, h: u32) -> RgbaImage` | Repite la imagen en mosaico. |
-| `box_blur` | `fn(&RgbaImage, radius: i32, passes: usize) -> RgbaImage` | Desenfoque de caja separable por pasadas. |
-| `render_forest` | `pub fn(w: u32, h: u32, time: f32) -> RgbaImage` | Genera el bosque procedural (cielo, bruma, sol/luna, capas de árboles, hierba y motas animadas por `time`). |
-| `mix_rgb`, `scale_rgb` | `fn([u8;3], [u8;3], f32) -> [u8;3]` / `fn([u8;3], f32) -> [u8;3]` | Interpolación y escalado de color para el bosque. |
-
----
-
-## `src/html_wallpaper.rs`
-
-| Símbolo | Firma / tipo | Contrato |
-|---|---|---|
-| `MAX_DIM` | `const u32 = 2048` | Tope de ancho/alto del rasterizado HTML. |
-| `Stop`, `Layer`, `SvgShape`, `SvgKind` | tipos internos | Paradas de gradiente; capas `Solid`, `Linear`, `Radial`, `Image`; formas `Rect`, `Circle`, `Ellipse`. |
-| `render_html_wallpaper` | `pub fn(html_path: &Path, width: u32, height: u32) -> Result<RgbaImage, String>` | Punto de entrada: lee HTML local, compone capas CSS, pinta `<img>` y `<svg>`; ignora URLs externas. |
-| `x_norm`, `y_norm` | `fn(u32, u32) -> f32` | Normalización de coordenadas de píxel a 0..1. |
-| `alpha_over` | `fn(Rgba<u8>, Rgba<u8>) -> Rgba<u8>` | Composición alfa estándar. |
-| `sample_stops` | `fn(&[Stop], f32) -> Rgba<u8>` | Interpolación de gradiente; verde bosque por defecto si no hay paradas. |
-| `collect_css`, `parse_css_vars` | `fn(&str) -> String` / `fn(&str) -> HashMap<String, String>` | Extraen bloques `<style>` y variables `--nombre`. |
-| `find_decl`, `resolve_var` | `fn(&str, &str) -> Option<&str>` / `fn(&str, &HashMap<..>) -> String` | Buscan declaraciones CSS y sustituyen `var(--x)`. |
-| `parse_color` | `fn(&str, &HashMap<..>) -> Option<Rgba<u8>>` | `#RGB`, `#RRGGBB`, `#RRGGBBAA`, `rgb()`, `rgba()` y `transparent`. |
-| `split_top_level` | `fn(&str) -> Vec<String>` | Divide listas CSS respetando paréntesis. |
-| `parse_background_value` | `fn(&str, &HashMap<..>, &Path) -> Vec<Layer>` | Interpreta `background` / `background-image` (gradientes y `url()`). |
-| `parse_stops`, `parse_img_srcs`, `resolve_local`, `parse_svg_shapes`, `attribute`, `paint_svg_shape` | helpers privados | Paradas de gradiente, `<img src>`, resolución local segura, geometría SVG y rasterizado. |
-
----
-
-## `src/frameskip.rs`
-
-| Símbolo | Firma / tipo | Contrato |
-|---|---|---|
-| `FrameSkipMode` | `enum { Off, Manual, Auto, AutoAggressive, Eco }` | `label(self) -> &'static str`. |
-| `FrameSkipConfig` | `struct` | 15 campos: `enabled`, `mode`, `target_fps`, `min_fps_floor`, `manual_skip`, `max_skip`, `hysteresis_ms`, `sample_window`, `consecutive_slow`, `consecutive_fast`, `delta_compensation`, `learn_per_game`, `spike_boost`, `spike_percentile`, `input_latency_guard`. Default: `Auto`, 60 FPS, suelo 25, máx 6, histeresis 1.2 ms, ventana 90, rachas 4/16, compensación y aprendizaje activos. |
-| `FrameSkipConfig::effective_max_skip` | `pub fn(&self) -> u32` | `min(max_skip, target_fps/min_fps_floor - 1, 12)` con suelo ≥10. |
-| `FrameDecision` | `struct` | `present: bool`, `skip_count: u32`, `dt_ms: f32`, `frame_time_ema_ms: f32`, `p95_ms: f32`, `estimated_fps: f32`, `reason: &'static str`. |
-| `LearnedProfile` | `struct` | `avg_skip: f32`, `avg_frame_ms: f32`, `frames: u64`, `last_seen: DateTime<Utc>`. |
-| `AdaptiveFrameSkip` | `struct` | `samples: VecDeque<f32>`, `ema_ms`, `p95_ms`, `skip_count`, `slow_streak`, `fast_streak`, `frames_since_present`, `accumulated_ms`, contadores totales, `input_active`, `frame_index`, `learned: HashMap<String, LearnedProfile>`. |
-| `new` / `Default` | `pub fn() -> Self` | EMA inicial 16,67 ms, sin saltos. |
-| `set_input_active` | `pub fn(&mut self, active: bool)` | Activa el guardia de latencia de entrada (+15 % de presupuesto). |
-| `reset` | `pub fn(&mut self)` | Limpia ventana, EMA, rachas y cadencia (conserva `learned`). |
-| `prior_for` | `pub fn(&self, title_id: &str) -> Option<u32>` | Salto medio aprendido redondeado y acotado a 0..12. |
-| `stats` | `pub fn(&self) -> (u64, u64, u64)` | `(total_frames, total_presented, total_skipped)`. |
-| `pending_ms` | `pub fn(&self) -> f32` | Tiempo acumulado pendiente de entrega al próximo frame presentado. |
-| `on_frame` | `pub fn(&mut self, raw_dt_ms: f32, title_id: Option<&str>, cfg: &FrameSkipConfig) -> FrameDecision` | Motor completo: acota dt, actualiza EMA y p95, calcula cadencia con histeresis/rachas/spike/modos, aplica warm-start aprendido, acumula delta-time y decide presentar o saltar. |
-| `percentile` | `fn(&self, q: f32) -> f32` | Percentil ordenado de la ventana de muestras. |
-| `record_learning` | `fn(&mut self, title_id: &str, skip: f32, frame_ms: f32)` | EMA incremental del perfil por `title_id`, tope `MAX_LEARNED = 512`. |
-| Tests | 6 | `fast_game_never_skips`, `overloaded_game_ramps_skip_and_respects_floor`, `skip_decays_when_frame_time_recovers`, `delta_compensation_preserves_total_elapsed_time`, `manual_mode_is_exact_and_bounded`, `per_game_learning_warm_starts`. |
-
----
-
-## `src/library.rs`
-
-| Símbolo | Firma / tipo | Contrato |
-|---|---|---|
-| `MAX_SCAN_FILES` | `const usize = 20_000` | Tope de archivos por escaneo. |
-| `GameFormat` | `enum { Nsp, Xci, Nro, Nca, Nup, Other }` | `from_ext(&str) -> Self`; `label(self) -> &'static str` (`Nup` → `NUP`). |
-| `PerGameSettings` | `struct` | `enabled_addons`, `frameskip_override`, `resolution_scale_override`, `compatibility`, `notes`. |
-| `GameEntry` | `struct` | `title_id`, `title`, `path`, `format`, `size_bytes`, `publisher`, `version`, `playtime_minutes`, `last_played`, `favorite`, `per_game`, `cover_path`, `detected_container`. |
-| `GameEntry::from_path` | `pub fn(path: &Path) -> Self` | Extrae título limpio, `title_id` de 16 hexadecimales o resolución desde guardados heredados, si no hash estable `CUSTOM-*`, versión `[v…]`, magic de cabecera (`NUP` incluido) y carátula `<TITLE_ID>.jpg/png`. |
-| `GameEntry::size_label` | `pub fn(&self) -> String` | `"X.XX GB"` o `"X.X MB"`. |
-| `clean_title`, `extract_title_id`, `extract_bracket`, `stable_hash`, `inspect_magic`, `find_cover` | helpers privados | Normalización de nombres `Title [ID] [v1.0]`, detección de magic `PFS0`/`HFS0`/`XCI`/`NRO`/`NCA`, búsqueda de portada. |
-| `Library` | `struct` | `games: Vec<GameEntry>`, `addons: HashMap<String, Vec<String>>`. |
-| `Library::file` / `load` / `save` | `pub fn` | `data_dir()/library.json`, lectura tolerante, escritura JSON pretty. |
-| `Library::scan_roots` | `pub fn(&mut self, roots: &[PathBuf]) -> usize` | Recorre raíces con `WalkDir` hasta `MAX_SCAN_FILES`, añade formatos soportados y devuelve cuántos nuevos/indexados encontró. |
-| `Library::add_file` | `pub fn(&mut self, path: PathBuf) -> bool` | Añade un archivo si no existe ya por ruta; false si no es archivo o es duplicado. |
-| `Library::scan_addons` | `pub fn(&mut self)` | Detecta subcarpetas de mods/addons junto a cada juego y las agrupa en `addons` por `title_id`. |
-
----
-
-## `src/mod_store.rs`
-
-| Símbolo | Firma / tipo | Contrato |
-|---|---|---|
-| `BUNDLED_CATALOG` | `const &str` | `include_str!("../assets/mod_catalog.json")`. |
-| `MAX_ARCHIVE_BYTES`, `MAX_ENTRIES`, `MAX_UNCOMPRESSED` | `const` | 512 MiB, 4096, 2 GiB. |
-| `ModCategory` | `enum` (7) | `Graphics`, `Performance`, `Gameplay`, `Translation`, `Cheats`, `Framework`, `Audio`; `label(self)`. |
-| `CatalogEntry` | `struct` | `id`, `name`, `version`, `author`, `category`, `description`, `title_ids`, `file_name`, `sha256: Option<String>`, `source_url`, `notes`. |
-| `ModCatalog` | `struct` | `schema: u32`, `updated: String`, `entries: Vec<CatalogEntry>`; `bundled()`, `from_file(&Path)`, `entries_for(&str)`. |
-| `InstalledMod` | `struct` | `id`, `name`, `version`, `category`, `title_ids`, `folder`, `enabled`, `sha256`, `size_bytes`, `installed_at`, `enabled_for: Vec<String>`. |
-| `ModStoreState` | `struct` | `installed: Vec<InstalledMod>`; `file(mods_dir)` → `installed_mods.json`, `load`, `save`, `active_for(title_id)`, `toggle(index)`, `toggle_for_title(index, title_id)`. |
-| `ModStore` | `struct` | `catalog`, `state`, `mods_dir`, `last_error`; `new`, `error`, `save`, `replace_catalog`. |
-| `ModStore::install_zip` | `pub fn(&mut self, archive_path: &Path, entry: Option<&CatalogEntry>) -> Result<InstalledMod, String>` | Verifica tamaño y SHA256, extrae a `.tmp_<folder>` saneando rutas, publica por `rename`, registra el mod; rechaza el ZIP completo ante cualquier error. |
-| `ModStore::uninstall` | `pub fn(&mut self, index: usize) -> Result<(), String>` | Borra carpeta y registro. |
-| `ModStore::effective_paths` | `pub fn(&self, title_id: &str) -> Vec<PathBuf>` | Rutas activas de mods del store + subcarpetas de `mods_dir` y `load/<TITLE_ID>` estilo Romaslator/núcleo compatible. |
-| `safe_relative`, `sanitize_filename`, `slugify`, `file_sha256` | helpers privados | Bloquean `..` y rutas absolutas, generan nombres de carpeta `id_<sha8>` y calculan SHA256 en bloques de 64 KiB. |
-| Tests | 5 | `bundled_catalog_parses`, `path_sanitisation_blocks_traversal`, `installed_state_roundtrip`, `duplicate_title_ids_are_handled_for_toggle`, `slug_and_filename_sanitisers`. |
-
----
-
-## `src/import.rs`
-
-| Símbolo | Firma / tipo | Contrato |
-|---|---|---|
-| `ImportMode` | `enum { KeepOldData, Move, Link, StartFresh }` | `label(self)`, `description(self)`. |
-| `EmulatorProfile` | `struct` | `id`, `name`, `appdata_name`, `unix_name`, `data_dirs`. `known()` devuelve 5 perfiles compatibles (los nombres de marca se ocultan en la UI); `candidates(&self)` explora `%APPDATA%` y `~/.local/share`, `~/.config`, `~/.cache`. |
-| `DetectedProfile` | `struct` | `id`, `name`, `path`, `file_count`, `size_bytes`, `has_saves`, `has_config`, `has_sdmc`, `has_portable_user`. |
-| `detect_profiles` | `pub fn(portable_user: Option<&Path>) -> Vec<DetectedProfile>` | Detecta el primer perfil válido por emulador y cuenta hasta 50 000 archivos. |
-| `dir_stats` | `fn(&Path, usize) -> (usize, u64)` | Conteo acotado de archivos y bytes. |
-| `ImportRecord` | `struct` | `profile_id`, `profile_name`, `source`, `mode`, `destination`, `backup`, `source_backup`, `completed_at`, `copied_files`, `copied_bytes`. |
-| `ImportState` | `struct` | `history: Vec<ImportRecord>`, `interrupted: Option<ImportRecord>`; `file()` → `data_dir()/import_state.json`, `load`, `save`. |
-| `execute_import` | `pub fn(profile: &DetectedProfile, mode: ImportMode, destination_root: &Path) -> Result<ImportRecord, String>` | `StartFresh` crea el destino; `Link` crea enlace/junción; `KeepOldData`/`Move` respaldan destino existente con timestamp, registran `interrupted`, copian hasta 200 000 archivos / 32 GiB y en `Move` renombran el origen a `*.bak-<stamp>`. |
-| `copy_tree` | `fn(&Path, &Path, usize, u64) -> Result<(usize, u64), String>` | Copia recursiva con límites y preservación de estructura. |
-| `link_directory` | `fn(&Path, &Path) -> Result<(), String>` | Versión Windows (`mklink /J` vía `cmd`) y Unix (`symlink`). |
-| Tests | 3 | `known_profiles_have_expected_entries`, `copy_tree_preserves_nested_structure`, `import_modes_have_labels`. |
+- `L43: pub fn set_config_override(path: PathBuf)`
+- `L78: pub fn config_dir() -> PathBuf`
+- `L104: pub fn data_dir() -> PathBuf`
+- `L120: pub fn label(self) -> &'static str`
+- `L138: pub fn label(self) -> &'static str`
+- `L257: pub fn audio_engine_id(&self) -> u32`
+- `L266: pub fn audio_engine_label(&self) -> &'static str`
+- `L275: pub fn effective_audio_muted(&self) -> bool`
+- `L280: pub fn owns_core_key(section: &str, key: &str) -> bool`
+- `L295: pub fn apply_owned_option(&mut self, section: &str, key: &str, value: &str) -> bool`
+- `L340: pub fn owned_option_value(&self, section: &str, key: &str) -> Option<String>`
+- `L559: pub fn config_file() -> PathBuf`
+- `L568: pub fn load() -> Self`
+- `L636: pub fn save(&self) -> Result<(), String>`
+- `L647: pub fn ensure_directories(&self)`
+- `L666: pub fn sync_core_options(&mut self)`
 
 ---
 
 ## `src/core_bridge.rs`
 
-| Símbolo | Firma / forma | Contrato |
-|---|---|---|
-| `find_core(core_executable)` | `pub fn(Option<&Path>) -> Option<PathBuf>` | Resuelve `cfg.core_executable`, `ROMASLATOR_CORE`, binario junto al ejecutable y rutas de instalación comunes. |
-| `base_config_lines()` | `pub fn() -> Vec<String>` | Carga el INI efectivo del perfil heredado, excluyendo `[UI]`. |
-| `set_ini_value` / `find_ini_value` | `pub fn(...) -> ...` | Escribe/lee `sección\clave=value` dejando `clave\default=false`. |
-| `apply_title_overrides` | `pub fn(&mut Vec<String>, &str)` | Aplica `config/custom/<TITLE_ID>.ini` sobre la configuración base. |
-| `apply_audio_settings(lines, audio)` | `pub fn(&mut Vec<String>, &SystemConfig)` | Fija al final de la fusión las 7 claves propias de audio real (`Audio/output_engine`, `output_device`, `input_device`, `volume`, `audio_muted`, `muteWhenInBackground`, `System/sound_index`) para que ningún perfil, catálogo ni override por título pueda silenciar el juego. |
-| `write_core_config(settings)` | `pub fn(&CoreSettings) -> Result<PathBuf, String>` | Aplica ajustes globales, catálogo `options::apply_options`, Amiibo y overrides; fija `fullscreen_mode=0` y `[UI] fullscreen=false` y aplica `apply_audio_settings` al final; escribe `cache/romaslator-core.ini`. |
-| `find_game_hwnd(pid)` | `pub fn(u32) -> Option<isize>` | Enumera ventanas visibles del PID con `GetWindowTextW` sobre un buffer real de 512 `u16`. |
-| `retitle_core_window(pid, title)` | `pub fn(u32, &str) -> bool` | Guarda FPS del título original en `LAST_CORE_FPS` y aplica `SetWindowTextW` (`Romaslator — <título>`) para borrar marcas ajenas. |
-| `core_window_caption`, `parse_caption_fps`, `LAST_CORE_FPS` | `pub fn` / `static` | Lectura y análisis del título del núcleo para telemetría de FPS. |
-| `ensure_game_maximized(pid)` | `pub fn(u32) -> Option<[f32; 4]>` | Reintenta `ShowWindow(3)` hasta `IsZoomed` y devuelve el rectángulo. |
-| `toggle_game_fullscreen(pid)` | `pub fn(u32) -> Option<[f32; 4]>` | Alterna `ShowWindow(3)` / `ShowWindow(9)` con `SetWindowPos(..., SWP_NOSENDCHANGING)` para impedir que el núcleo revierta el estado. |
-| `F11Watcher` | `struct` (Windows) | Hook `WH_KEYBOARD_LL` que reparte `Hotkey::{Fullscreen, Bar, Mute, VolumeUp, VolumeDown}` (F11, Ctrl+F11, Ctrl+M, Ctrl+−, Ctrl++ / pad) por `mpsc::Receiver<Hotkey>` aunque el juego tenga el foco. |
-| `launch_core(core, settings, ini, cli)` | `pub fn(&Path, &CoreSettings, &Path, &CliArgs) -> Result<Child, String>` | Lanza el núcleo con `-c <ini> -g <juego>` más `-u`/`-d` según CLI, `CREATE_NO_WINDOW` y `Stdio::null()`, sin `-f`. |
+Frontera con el núcleo: resolución del binario, aislamiento por `EDEN_APPDATA_ROAMING`, saneamiento de rutas heredadas, generación del INI fusionado, arranque con `CREATE_NO_WINDOW`, incrustación y retilado por Win32, hooks globales y vigilancia del log para promover el `title_id` real.
 
-## `src/audio.rs`
+### Constantes y estáticos
 
-| Símbolo | Firma / tipo | Contrato |
-|---|---|---|
-| `set_process_volume(pid, volume, muted)` | `pub fn(u32, f32, bool) -> bool` | FFI `ole32` sin crates adicionales; localiza la sesión WASAPI del PID del núcleo en el dispositivo de render por defecto y aplica `ISimpleAudioVolume::SetMasterVolume` / `SetMute` en vivo. Devuelve `true` al actualizar al menos una sesión. |
-| `output_devices()` | `pub fn() -> Vec<String>` | Enumera los puntos finales de render activos por `IMMDeviceEnumerator` + `IPropertyStore` (`PKEY_DeviceFriendlyName`), sin duplicados. |
+- `L21: pub static LAST_CORE_FPS: AtomicU32 = AtomicU32::new(0)`
 
-## `src/artwork.rs`, `src/banner.rs`, `src/benchmark.rs`
+### Tipos
 
-| Símbolo | Firma / tipo | Contrato |
-|---|---|---|
-| `artwork::ArtworkItem`, `ArtworkWorker` | `struct` | Cliente WinHTTP FFI sin crates adicionales; normaliza el prefijo `/api/v2` sin duplicarlo, cachea respuestas en `artwork/<proveedor>/api/<16hex>.json`, y descarga y decodifica imágenes por worker `mpsc`. |
-| `artwork::custom_dir`, `custom_icon_path`, `custom_banner_path`, `import_local_icon`, `import_local_banner`, `remove_local_icon`, `remove_local_banner`, `refresh_cover_for` | `pub fn` | Importación y retirada local de iconos verticales y banners anchos por `title_id`, con resolución de portada. |
-| `artwork::chosen_game_id`, `remember_game_id`, `seed_chosen_from_profile`, `decode_thumb` | `pub fn` | Asociación persistente `title_id` ↔ identificador de galería y decodificación de miniaturas. |
-| `banner::BannerEngine::select_path`, `activate_preferred`, `rescan`, `paint` | `pub fn` | Fija `preferred_path` al banner del juego seleccionado, desactiva la rotación automática y pinta con difuminado en la capa indicada. |
-| `banner::banner_for_game` | `pub fn(&GameEntry) -> Option<PathBuf>` | Resuelve arte ancho para el banner; los iconos verticales nunca se reciclan como banners. |
-| `benchmark::BenchmarkSample`, `BenchmarkRun`, `BenchmarkComparison`, `run_comparison` | `struct` / `pub fn` | Perfilado y comparación de sesiones leyendo FPS del título del núcleo (`LAST_CORE_FPS`). |
+- `L34: pub enum Hotkey`
+- `L699: pub type Hwnd = *mut c_void`
+- `L700: pub type HInstance = *mut c_void`
+- `L701: pub type HHook = *mut c_void`
+- `L702: pub type Wparam = usize`
+- `L703: pub type Lparam = isize`
+- `L704: pub type Lresult = isize`
+- `L710: pub struct Rect`
+- `L719: pub struct MonitorInfoW`
+- `L728: pub struct Point`
+- `L735: pub struct Msg`
+- `L747: pub struct KbdLlHookStruct`
+- `L1077: pub struct BootWatcher`
+- `L1116: pub struct BootWatcher`
+- `L1128: pub struct F11Watcher`
+
+### Funciones y métodos
+
+- `L45: pub fn core_data_root() -> PathBuf`
+- `L51: pub fn core_keys_dir() -> PathBuf`
+- `L56: pub fn find_core(core_executable: Option<&Path>) -> Option<PathBuf>`
+- `L118: pub fn base_config_lines() -> Vec<String>`
+- `L156: pub fn set_ini_value(lines: &mut Vec<String>, section: &str, key: &str, value: &str)`
+- `L291: pub fn apply_audio_settings(lines: &mut Vec<String>, audio: &SystemConfig)`
+- `L314: pub fn apply_frameskip_settings(lines: &mut Vec<String>, settings: &CoreSettings)`
+- `L349: pub fn apply_brand_settings(lines: &mut Vec<String>)`
+- `L380: pub fn write_core_config(settings: &CoreSettings) -> Result<PathBuf, String>`
+- `L549: pub fn parse_caption_fps(caption: &str) -> Option<u32>`
+- `L616: pub fn retitle_core_window(pid: u32, title: &str) -> bool`
+- `L691: pub fn retitle_core_window(_pid: u32, _title: &str) -> bool`
+- `L760: pub fn IsWindowVisible(hWnd: Hwnd) -> c_int`
+- `L778: pub fn CallNextHookEx(hhk: HHook, nCode: c_int, wParam: Wparam, lParam: Lparam) -> Lresult`
+- `L779: pub fn UnhookWindowsHookEx(hhk: HHook) -> c_int`
+- `L780: pub fn GetModuleHandleW(lpModuleName: *const u16) -> HInstance`
+- `L781: pub fn GetCurrentThreadId() -> u32`
+- `L782: pub fn GetMessageW(lpMsg: *mut Msg, hWnd: Hwnd, wMsgFilterMin: c_uint, wMsgFilterMax: c_uint, ) -> c_int`
+- `L788: pub fn PostThreadMessageW(idThread: u32, msg: c_uint, wParam: Wparam, lParam: Lparam, ) -> c_int`
+- `L794: pub fn GetAsyncKeyState(vKey: c_int) -> u16`
+- `L795: pub fn GetClientRect(hWnd: Hwnd, lpRect: *mut Rect) -> c_int`
+- `L796: pub fn GetParent(hWnd: Hwnd) -> Hwnd`
+- `L797: pub fn SetParent(hWnd: Hwnd, hWndParent: Hwnd) -> Hwnd`
+- `L800: pub fn MonitorFromWindow(hWnd: Hwnd, dwFlags: c_uint) -> Hwnd`
+- `L801: pub fn GetMonitorInfoW(hMonitor: Hwnd, lpMonitorInfo: *mut MonitorInfoW) -> c_int`
+- `L802: pub fn GetSystemMetrics(nIndex: c_int) -> c_int`
+- `L809: pub fn work_area_px() -> Option<[i32; 4]>`
+- `L844: pub fn work_area_px() -> Option<[i32; 4]>`
+- `L923: pub fn reset_embedded_core()`
+- `L928: pub fn reset_embedded_core()`
+- `L932: pub fn core_window_caption(pid: u32) -> Option<String>`
+- `L940: pub fn core_window_caption(_pid: u32) -> Option<String>`
+- `L946: pub fn game_window_rect(_pid: u32) -> Option<[f32; 4]>`
+- `L958: pub fn game_window_rect(_pid: u32) -> Option<[f32; 4]>`
+- `L963: pub fn set_bar_offset_px(px: i32)`
+- `L969: pub fn mark_launched_fullscreen()`
+- `L974: pub fn mark_launched_fullscreen()`
+- `L977: pub fn game_fullscreen() -> bool`
+- `L982: pub fn game_fullscreen() -> bool`
+- `L987: pub fn set_game_fullscreen(on: bool)`
+- `L992: pub fn set_game_fullscreen(_on: bool)`
+- `L999: pub fn embed_core_window(pid: u32, title: &str) -> Option<[f32; 4]>`
+- `L1061: pub fn embed_core_window(_pid: u32, _title: &str) -> Option<[f32; 4]>`
+- `L1066: pub fn reset_fullscreen_state()`
+- `L1071: pub fn reset_fullscreen_state()`
+- `L1084: pub fn install(pid: u32, title: String) -> Self`
+- `L1120: pub fn install(_pid: u32, _title: String) -> Self`
+- `L1137: pub fn install() -> Option<Self>`
+- `L1255: pub fn launch_core(core: &Path, settings: &CoreSettings, ini: &Path, cli: &CliArgs, ) -> Result<Child, String>`
+- `L1290: pub fn watch_logged_title_id(old_title_id: String) -> std::sync::mpsc::Receiver<(String, String, String)>`
+
+### Declaraciones FFI
+
+- `L705: pub type EnumProc = unsafe extern "system" fn(Hwnd, Lparam) -> c_int`
+- `L706: pub type HookProc = unsafe extern "system" fn(c_int, Wparam, Lparam) -> Lresult`
+- `L757: pub fn EnumWindows(lpEnumFunc: Option<EnumProc>, lParam: Lparam) -> c_int`
+- `L758: pub fn EnumChildWindows(hWndParent: Hwnd, lpEnumFunc: Option<EnumProc>, lParam: Lparam) -> c_int`
+- `L759: pub fn GetWindowThreadProcessId(hWnd: Hwnd, lpdwProcessId: *mut u32) -> u32`
+- `L761: pub fn GetWindowTextW(hWnd: Hwnd, lpString: *mut u16, nMaxCount: c_int) -> c_int`
+- `L762: pub fn GetWindowRect(hWnd: Hwnd, lpRect: *mut Rect) -> c_int`
+- `L763: pub fn SetWindowPos(hWnd: Hwnd, hWndInsertAfter: Hwnd, x: c_int, y: c_int, cx: c_int, cy: c_int, uFlags: c_uint, ) -> c_int`
+- `L772: pub fn SetWindowsHookExW(idHook: c_int, lpfn: Option<HookProc>, hmod: HInstance, dwThreadId: u32, ) -> HHook`
+- `L798: pub fn GetWindowLongPtrW(hWnd: Hwnd, nIndex: c_int) -> isize`
+- `L799: pub fn SetWindowLongPtrW(hWnd: Hwnd, nIndex: c_int, dwNewLong: isize) -> isize`
+
+---
 
 ## `src/emulation.rs`
 
-| Símbolo | Firma / tipo | Contrato |
-|---|---|---|
-| `SessionState` | `enum { Idle, Booting, Running, Paused, Stopped, Error }` | `label(self) -> &'static str`. |
-| `FirmwareStatus` | `struct` | `firmware_dir`, `keys_dir`, `firmware_files`, `prod_keys`, `title.keys`, `console_keys`, `missing`, `ready`. |
-| `inspect_firmware` | `pub fn(cfg: &AppConfig) -> FirmwareStatus` | Lista hasta 256 archivos de firmware, comprueba `prod.keys`/`title.keys` (también `~/.switch`) y `console.keys`, marca `ready` si no faltan firmware ni `prod.keys`. |
-| `CoreSettings` | `struct` | Describe por completo un lanzamiento: juego, `title_id`, modo consola, rutas, `mod_paths`, `enabled_addons`, gráficos, región, frame-skip, `core_options`, `amiibo_mount`, `launch_fullscreen` y `debug_port`. |
-| `CoreSettings::from_config` | `pub fn(game: &GameEntry, cfg: &AppConfig, mod_paths: Vec<PathBuf>) -> Self` | Mezcla configuración global + `PerGameSettings` (`resolution_scale_override`, `enabled_addons`) y deriva `frameskip_max_skip` de `effective_max_skip()`. |
-| `CoreSettings::write_descriptor` | `pub fn(&self, dir: &Path) -> Result<PathBuf, String>` | Escritura opcional de `dir/launch_<TITLE_ID>.json`; `EmulationSession::start` ya no la invoca en el arranque rápido. |
-| `LogLine` | `struct` | `time`, `level`, `message`; `info`, `warn`, `error`, `format()` → `HH:MM:SS [NIVEL] mensaje`. |
-| `CompatibilityStatus` | `enum` (7) | `Perfect`, `Great`, `Playable`, `Intro`, `Menus`, `Boots`, `Crashes`; `label(self)`. |
-| `CompatibilityReport` | `struct` | Esquema 1, título, estado, FPS medios/mínimos, p95, saltos medios, minutos, consola, gráficos, addons, OS, CPU/GPU y notas. |
-| `host_gpu_name` | `pub fn() -> String` | `wmic path win32_VideoController get name` en Windows, `lspci` en Unix, `"Desconocida"` si falla. |
-| `EmulationSession` | `struct` | `game`, `state`, `settings`, `frame_skip: AdaptiveFrameSkip`, `started`, `last_decision`, `fps_ema`, `frame_ms_ema`, `frames_rendered`, `logs`, `saves`, `external_pid`. |
-| `EmulationSession::start` | `pub fn(game: GameEntry, cfg: &AppConfig, mod_paths: Vec<PathBuf>, cli: &CliArgs) -> Self` | Genera el INI fusionado y lanza el núcleo con `-c <ini> -g <juego>` sin `-f` ni descriptor previo, registrando el proceso hijo para `poll_core()`/`stop()`. |
-| `EmulationSession::core_running` | `pub fn(&self) -> bool` | `true` mientras la sesión está en `Running` y el proceso hijo sigue vivo. |
-| `EmulationSession::log` | `pub fn(&mut self, line: LogLine)` | Añade línea con recorte a 2000 (drain de las 500 más antiguas). |
-| `EmulationSession::tick` | `pub fn(&mut self, raw_dt_ms: f32) -> bool` | Avanza un frame mediante `AdaptiveFrameSkip::on_frame`, actualiza `fps_ema` y `frame_ms_ema`, devuelve si se presentó. |
-| `poll_core`, `pause`, `resume`, `stop` | `pub fn(&mut self)` | `poll_core` detecta salida del hijo y en Windows reescribe el título de la ventana del juego con `retitle_core_window`; `stop` mata el núcleo y su árbol (`taskkill /F /T` / `kill`) y registra resumen. |
-| `save_state` | `pub fn(&mut self, slot: u32, cfg: &AppConfig) -> Result<SaveSlot, String>` | Escribe `saves/<TITLE_ID>/slot_NN.json` con tiempo de juego y `learned_skip`. |
-| `load_state` | `pub fn(&mut self, slot: u32, cfg: &AppConfig) -> Result<(), String>` | Valida el JSON de la ranura y registra la carga. |
-| `compatibility_report` | `pub fn(&self) -> CompatibilityReport` | Clasifica `Perfect`/`Great`/`Playable`/`Boots` por `fps_ema` y rellena telemetría de hardware. |
-| `SettingsBridge` | `trait` + `impl for CoreSettings` | `frameskip_mode_config(&self) -> FrameSkipConfig` reconstruye el motor desde `CoreSettings`. |
-| `CliArgs` | `struct` | `game_path`, `config_path`, `debug_port`, `fullscreen`, `null_render`, `single_core`, `user_index`, `input_profile`, `log_filter`, `show_version`, `show_help`. `parse()` y `from_iter()`. |
-| Tests | 2 | `cli_parses_all_flags`, `core_settings_applies_per_game_overrides`. |
+Ciclo de vida de la sesión de emulación: `CoreSettings`, inspección de firmware, `EmulationSession` (arranque, sondeo, tick, pausa, reanudación, parada, ranuras de estado e informe de compatibilidad) y análisis de argumentos `CliArgs`.
+
+### Tipos
+
+- `L15: pub enum SessionState`
+- `L38: pub struct FirmwareStatus`
+- `L93: pub struct CoreSettings`
+- `L210: pub struct LogLine`
+- `L232: pub enum CompatibilityStatus`
+- `L257: pub struct CompatibilityReport`
+- `L307: pub struct EmulationSession`
+- `L326: pub struct SaveSlot`
+- `L653: pub struct CliArgs`
+
+### Funciones y métodos
+
+- `L25: pub fn label(self) -> &'static str`
+- `L49: pub fn inspect_firmware(cfg: &AppConfig) -> FirmwareStatus`
+- `L143: pub fn from_config(game: &GameEntry, cfg: &AppConfig, mod_paths: Vec<PathBuf>) -> Self`
+- `L200: pub fn write_descriptor(&self, dir: &Path) -> Result<PathBuf, String>`
+- `L217: pub fn info(msg: impl Into<String>) -> Self`
+- `L220: pub fn warn(msg: impl Into<String>) -> Self`
+- `L223: pub fn error(msg: impl Into<String>) -> Self`
+- `L226: pub fn format(&self) -> String`
+- `L243: pub fn label(self) -> &'static str`
+- `L282: pub fn host_gpu_name() -> String`
+- `L335: pub fn legacy_save_dir(title_id: &str) -> Option<PathBuf>`
+- `L360: pub fn start(game: GameEntry, cfg: &AppConfig, mod_paths: Vec<PathBuf>, cli: &CliArgs) -> Self`
+- `L448: pub fn core_running(&self) -> bool`
+- `L454: pub fn poll_core(&mut self)`
+- `L471: pub fn log(&mut self, line: LogLine)`
+- `L479: pub fn tick(&mut self, raw_dt_ms: f32) -> bool`
+- `L497: pub fn pause(&mut self)`
+- `L502: pub fn resume(&mut self)`
+- `L507: pub fn stop(&mut self)`
+- `L536: pub fn save_state(&mut self, slot: u32, cfg: &AppConfig) -> Result<SaveSlot, String>`
+- `L564: pub fn load_state(&mut self, slot: u32, cfg: &AppConfig) -> Result<(), String>`
+- `L597: pub fn compatibility_report(&self) -> CompatibilityReport`
+- `L668: pub fn parse() -> Self`
+- `L672: pub fn from_iter<I: IntoIterator<Item = String>>(args: I) -> Self`
+
+---
+
+## `src/frameskip.rs`
+
+Motor adaptativo global de frame-skip sin tablas por juego: ventana deslizante, EMA, p95, histeresis, rachas, *spike boost*, compensación de delta-time, *input-latency guard* y aprendizaje por `title_id` como *warm start*.
+
+### Tipos
+
+- `L11: pub enum FrameSkipMode`
+- `L32: pub struct FrameSkipConfig`
+- `L81: pub struct FrameDecision`
+- `L92: pub struct LearnedProfile`
+- `L100: pub struct AdaptiveFrameSkip`
+
+### Funciones y métodos
+
+- `L20: pub fn label(self) -> &'static str`
+- `L73: pub fn effective_max_skip(&self) -> u32`
+- `L124: pub fn new() -> Self`
+- `L143: pub fn set_input_active(&mut self, active: bool)`
+- `L147: pub fn reset(&mut self)`
+- `L159: pub fn prior_for(&self, title_id: &str) -> Option<u32>`
+- `L165: pub fn stats(&self) -> (u64, u64, u64)`
+- `L170: pub fn pending_ms(&self) -> f32`
+- `L175: pub fn on_frame(&mut self, raw_dt_ms: f32, title_id: Option<&str>, cfg: &FrameSkipConfig, ) -> FrameDecision`
+
+---
+
+## `src/html_wallpaper.rs`
+
+Rasterizador de un subconjunto seguro de HTML/CSS/SVG local: variables `--*`, `background-color`, gradientes, `url()`, `<img src>` y formas `<rect>`/`<circle>`/`<ellipse>`; ignora URLs externas y limita la textura a 2048×2048.
+
+### Funciones y métodos
+
+- `L42: pub fn render_html_wallpaper(html_path: &Path, width: u32, height: u32, ) -> Result<RgbaImage, String>`
+
+---
+
+## `src/icons.rs`
+
+Catálogo de 54 símbolos vectoriales dibujados en una rejilla normalizada de 16×16 y widgets egui asociados; elimina toda dependencia de glifos Unicode.
+
+### Tipos
+
+- `L28: pub enum Icon`
+
+### Funciones y métodos
+
+- `L88: pub fn paint(self, ui: &egui::Ui, rect: egui::Rect, color: Color32)`
+- `L387: pub fn icon(ui: &mut egui::Ui, kind: Icon, size: f32, color: Color32) -> Response`
+- `L394: pub fn icon_button(ui: &mut egui::Ui, kind: Icon, label: &str, accent: Color32) -> Response`
+- `L399: pub fn pill_button(ui: &mut egui::Ui, kind: Icon, label: &str, accent: Color32, height: f32) -> Response`
+- `L446: pub fn icon_only_button(ui: &mut egui::Ui, kind: Icon, tooltip: &str, accent: Color32, size: f32) -> Response`
+- `L478: pub fn card_frame(panel_bg: Color32, border: Color32, _alpha: u8) -> egui::Frame`
+- `L487: pub fn card_header(ui: &mut egui::Ui, kind: Icon, title: &str, subtitle: &str, accent: Color32, muted: Color32)`
+- `L503: pub fn option_row<R>(ui: &mut egui::Ui, kind: Icon, label: &str, accent: Color32, widget: impl FnOnce(&mut egui::Ui) -> R) -> R`
+- `L514: pub fn button(ui: &mut egui::Ui, kind: Icon, label: impl Into<egui::WidgetText>, accent: Color32) -> Response`
+- `L526: pub fn small_button(ui: &mut egui::Ui, kind: Icon, label: impl Into<egui::WidgetText>, accent: Color32) -> Response`
+- `L537: pub fn checkbox(ui: &mut egui::Ui, kind: Icon, value: &mut bool, label: impl Into<egui::WidgetText>, accent: Color32) -> Response`
+- `L548: pub fn selectable_label(ui: &mut egui::Ui, kind: Icon, selected: bool, label: impl Into<egui::WidgetText>, accent: Color32, glow: Color32) -> Response`
+- `L559: pub fn selectable_value<Value: PartialEq>(ui: &mut egui::Ui, kind: Icon, current_value: &mut Value, selected_value: Value, label: impl Into<egui::WidgetText>, accent: Color32, glow: Color32, ) -> Response`
+- `L579: pub fn menu_button<R>(ui: &mut egui::Ui, kind: Icon, label: &str, accent: Color32, add_contents: impl FnOnce(&mut egui::Ui) -> R, ) -> Response`
+
+---
+
+## `src/import.rs`
+
+Detección de perfiles compatibles, migración única sellada por `legacy_data_migrated`, modos de importación (`Keep Old Data`, `Move`, `Link`, `Start fresh`) y recuperación de operaciones interrumpidas.
+
+### Tipos
+
+- `L8: pub enum ImportMode`
+- `L36: pub struct EmulatorProfile`
+- `L100: pub struct DetectedProfile`
+- `L221: pub struct ImportRecord`
+- `L235: pub struct ImportState`
+
+### Funciones y métodos
+
+- `L16: pub fn label(self) -> &'static str`
+- `L25: pub fn description(self) -> &'static str`
+- `L45: pub fn known() -> Vec<Self>`
+- `L85: pub fn candidates(&self) -> Vec<PathBuf>`
+- `L134: pub fn migrate_legacy_data_once() -> usize`
+- `L162: pub fn detect_profiles(portable_user: Option<&Path>) -> Vec<DetectedProfile>`
+- `L241: pub fn file() -> PathBuf`
+- `L245: pub fn load() -> Self`
+- `L252: pub fn save(&self) -> Result<(), String>`
+- `L264: pub fn execute_import(profile: &DetectedProfile, mode: ImportMode, destination_root: &Path, ) -> Result<ImportRecord, String>`
+
+---
+
+## `src/keys.rs`
+
+Gestión de `prod.keys` y `title.keys` propios: descubrimiento de directorios, importación, sincronización con `core/lichii/keys`, detección de contenedores cifrados y diagnóstico de arranque.
+
+### Constantes y estáticos
+
+- `L11: pub const KEY_FILES: [&str; 2] = ["prod.keys", "title.keys"]`
+
+### Funciones y métodos
+
+- `L14: pub fn owned_keys_dir() -> PathBuf`
+- `L27: pub fn key_status() -> (bool, bool)`
+- `L33: pub fn ensure_key_dirs()`
+- `L40: pub fn discover_key_dirs() -> Vec<PathBuf>`
+- `L72: pub fn import_keys_from(src: &Path) -> Result<usize, String>`
+- `L100: pub fn sync_keys_to_core() -> (bool, bool)`
+- `L119: pub fn encrypted_container_needs_keys(path: &Path) -> bool`
+- `L150: pub fn launch_diagnostic(path: &Path) -> Option<String>`
+
+---
+
+## `src/lib.rs`
+
+Declaración pública de los 19 módulos de dominio y de la capa `ui`.
+
+### Módulos
+
+- `L4: pub mod amiibo`
+- `L5: pub mod artwork`
+- `L6: pub mod audio`
+- `L7: pub mod banner`
+- `L8: pub mod benchmark`
+- `L9: pub mod config`
+- `L10: pub mod core_bridge`
+- `L11: pub mod emulation`
+- `L12: pub mod frameskip`
+- `L13: pub mod html_wallpaper`
+- `L14: pub mod icons`
+- `L15: pub mod import`
+- `L16: pub mod keys`
+- `L17: pub mod library`
+- `L18: pub mod mod_store`
+- `L19: pub mod options`
+- `L20: pub mod theme`
+- `L21: pub mod ui`
+- `L22: pub mod updater`
+- `L23: pub mod wallpaper`
+
+---
+
+## `src/library.rs`
+
+Escáner de biblioteca (NSP, XCI, NRO, NCA, NUP), resolución de `title_id` desde nombres de guardados, detección de addons y selección de carátulas verticales y banners anchos.
+
+### Tipos
+
+- `L13: pub enum GameFormat`
+- `L51: pub struct PerGameSettings`
+- `L60: pub struct GameEntry`
+- `L310: pub struct Library`
+
+### Funciones y métodos
+
+- `L23: pub fn from_ext(ext: &str) -> Self`
+- `L34: pub fn label(self) -> &'static str`
+- `L46: pub fn is_supported_ext(ext: &str) -> bool`
+- `L77: pub fn from_path(path: &Path) -> Self`
+- `L108: pub fn banner_path(&self) -> Option<PathBuf>`
+- `L135: pub fn size_label(&self) -> String`
+- `L198: pub fn resolve_title_id_from_saves(stem: &str) -> Option<String>`
+- `L289: pub fn cover_is_valid(path: &Option<PathBuf>) -> bool`
+- `L294: pub fn find_cover_for_title(title_id: &str, title: &str) -> Option<PathBuf>`
+- `L305: pub fn is_wide_art_path(path: &Path) -> bool`
+- `L316: pub fn file() -> PathBuf`
+- `L320: pub fn load() -> Self`
+- `L338: pub fn save(&self) -> Result<(), String>`
+- `L348: pub fn scan_roots(&mut self, roots: &[PathBuf]) -> usize`
+- `L396: pub fn add_file(&mut self, path: PathBuf) -> bool`
+- `L413: pub fn scan_addons(&mut self)`
+
+---
+
+## `src/mod_store.rs`
+
+Catálogo del Mod Store e instalación atómica de ZIP con SHA256, límites de tamaño y entradas, saneamiento contra *path traversal*, activación global o por `title_id` y rutas efectivas.
+
+### Tipos
+
+- `L16: pub enum ModCategory`
+- `L41: pub struct CatalogEntry`
+- `L56: pub struct ModCatalog`
+- `L89: pub struct InstalledMod`
+- `L104: pub struct ModStoreState`
+- `L152: pub struct ModStore`
+
+### Funciones y métodos
+
+- `L27: pub fn label(self) -> &'static str`
+- `L67: pub fn bundled() -> Self`
+- `L75: pub fn from_file(path: &Path) -> Result<Self, String>`
+- `L80: pub fn entries_for(&self, title_id: &str) -> Vec<&CatalogEntry>`
+- `L109: pub fn file(mods_dir: &Path) -> PathBuf`
+- `L113: pub fn load(mods_dir: &Path) -> Self`
+- `L120: pub fn save(&self, mods_dir: &Path) -> Result<(), String>`
+- `L127: pub fn active_for(&self, title_id: &str) -> Vec<&InstalledMod>`
+- `L134: pub fn toggle(&mut self, index: usize)`
+- `L140: pub fn toggle_for_title(&mut self, index: usize, title_id: &str)`
+- `L160: pub fn new(mods_dir: PathBuf) -> Self`
+- `L170: pub fn error(&self) -> Option<&str>`
+- `L174: pub fn save(&self) -> Result<(), String>`
+- `L178: pub fn replace_catalog(&mut self, catalog: ModCatalog)`
+- `L184: pub fn install_zip(&mut self, archive_path: &Path, entry: Option<&CatalogEntry>, ) -> Result<InstalledMod, String>`
+- `L319: pub fn uninstall(&mut self, index: usize) -> Result<(), String>`
+- `L333: pub fn effective_paths(&self, title_id: &str) -> Vec<PathBuf>`
 
 ---
 
 ## `src/options.rs`
 
-| Símbolo | Firma / forma | Contrato |
-|---|---|---|
-| `OptionKind` | `enum { Bool, Enum { labels, canonical }, Int { min, max, step }, Float { min, max, step }, Text }` | Tipo y metadatos de cada clave del INI. |
-| `OptionSpec` | `struct` | `section`, `key`, `label`, `description`, `default_value`, `kind`, `icon`, `applies_to_core`. |
-| `OPTION_GROUPS` | `[OptionGroup; 14]` | Secciones del INI efectivo (`UI` con `applies_to_core=false`). |
-| `options()` / `player_options(player)` | `pub fn(...) -> Vec<OptionSpec>` | Catálogo completo y variante parametrizada para Jugadores 0–9. |
-| `opt_key(section, key)` | `pub fn(&str, &str) -> String` | Clave estable `section\key` del catálogo. |
-| `read_effective(raw_ini)` | `pub fn(&str) -> HashMap<String, String>` | Parsea el INI efectivo en claves del catálogo. |
-| `apply_options(values)` | `pub fn(&HashMap<String, String>) -> Vec<String>` | Genera `clave=value` y `clave\default=false` para las claves aplicables al núcleo. |
-| `display_value(kind, raw)` / `normalise_enum(canonical, raw)` | `pub fn(...) -> ...` | Presentación localizada y normalización de enumeraciones canónicas. |
+Catálogo de 14 secciones INI (`UI` con `applies_to_core = false`), 289 especificaciones globales y 9 por jugador para los jugadores 0–9, con tipos, rangos, enumeraciones canónicas, lectura del INI efectivo y escritura con `clave\default=false`.
 
-## `src/amiibo.rs`
+### Constantes y estáticos
 
-| Símbolo | Firma / forma | Contrato |
-|---|---|---|
-| `NTAG215_BYTES` | `540` | Tamaño estricto de una etiqueta NTAG215. |
-| `AmiiboId` / `TagInfo` | `struct` | Identidad (series, versión, tipo de figura, numeración) y metadatos de archivo. |
-| `blank_tag()` / `import_file(path)` | `pub fn(...) -> Result<[u8; 540], AmiiboError>` | Crea etiqueta en blanco o valida prefijo, BCC0 y BCC1 al importar. |
-| `describe(bytes)` / `list_tags()` | `pub fn(...) -> ...` | Descripción legible e inventario de la bóveda. |
-| `format_tag(path)` / `restore_latest(name)` | `pub fn(...) -> Result<PathBuf, AmiiboError>` | Formateo con copia de seguridad automática y restauración de la copia más reciente. |
-| `mount` / `unmount` / `mounted_tag` | `pub fn(...) -> ...` | Montaje en la ruta que consume el núcleo, desmontaje y consulta del tag montado. |
+- `L12: pub const AUDIO_ENGINES: &[&str] = &["Auto", "Cubeb", "SDL3", "Null"]`
+- `L13: pub const AUDIO_CANONICAL: &[&str] = &["auto", "cubeb", "sdl3", "null"]`
+- `L14: pub const RESOLUTION: &[&str] = &["0.25x", "0.5x", "0.75x", "1x", "1.25x", "1.5x", "2x", "3x", "4x", "5x", "6x", "7x", "8x", ]`
+- `L17: pub const SCALING_FILTER: &[&str] = &["Más cercano", "Bilineal", "Bicúbico", "Gaussiano", "Lanczos", "ScaleForce", "FSR", "Área", "Tangente cero", "B-Spline", "Mitchell", "Spline1", "MMPX", "SGSR", "SGSR Edge", "FSR 3", ]`
+- `L21: pub const VSYNC: &[&str] = &["Inmediato", "Mailbox", "FIFO", "FIFO relajado"]`
+- `L22: pub const ASPECT: &[&str] = &["16:9", "4:3", "21:9", "16:10", "Estirar"]`
+- `L23: pub const BACKEND: &[&str] = &["OpenGL GLSL", "Vulkan", "Null", "OpenGL GLASM", "OpenGL SPIRV"]`
+- `L24: pub const FULLSCREEN: &[&str] = &["Sin bordes", "Exclusiva"]`
+- `L25: pub const FRAME_PACING: &[&str] = &["Automático", "30 FPS", "60 FPS", "90 FPS", "120 FPS"]`
+- `L26: pub const VRAM_MODE: &[&str] = &["Conservador", "Agresivo"]`
+- `L27: pub const GPU_ACCURACY: &[&str] = &["Baja", "Alta"]`
+- `L28: pub const DMA_ACCURACY: &[&str] = &["Predeterminado", "Seguro", "Inseguro"]`
+- `L29: pub const FENCE_BEHAVIOR: &[&str] = &["Predeterminado", "Inmediato", "Equilibrado", "Preciso"]`
+- `L30: pub const COMPUTE_MARK: &[&str] = &["Automático", "Completo"]`
+- `L31: pub const ASTC_DECODE: &[&str] = &["CPU", "GPU", "CPU asíncrona"]`
+- `L32: pub const ASTC_RECOMPRESSION: &[&str] = &["Sin comprimir", "BC1", "BC3"]`
+- `L33: pub const ASYNC_DRAWS: &[&str] = &["Esperar", "Acotado", "Omitir"]`
+- `L34: pub const PRECACHE: &[&str] = &["Desactivado", "Preguntar", "Siempre"]`
+- `L35: pub const UNSWIZZLE: &[&str] = &["Muy bajo", "Bajo", "Normal", "Medio", "Alto"]`
+- `L36: pub const DYN_STATE: &[&str] = &["Desactivado", "EDS1", "EDS2", "EDS3"]`
+- `L37: pub const MESH_SHADERS: &[&str] = &["Automático", "Nativo", "Compute"]`
+- `L38: pub const HDR_MODE: &[&str] = &["Desactivado", "Activado", "Automático"]`
+- `L39: pub const HDR_SWAPCHAIN: &[&str] = &["HDR10", "scrGB"]`
+- `L40: pub const NVDEC: &[&str] = &["Desactivado", "CPU", "GPU"]`
+- `L41: pub const DLSS_QUALITY: &[&str] = &["Automática", "Nativa", "Calidad", "Equilibrada", "Rendimiento", "Ultra rendimiento"]`
+- `L42: pub const DLSS_PRESET: &[&str] = &["M", "NVIDIA", "E", "F", "J", "K", "L"]`
+- `L43: pub const FRAME_GEN_TYPE: &[&str] = &["LSFG", "Flujo óptico", "NVIDIA DLSS-G", "FlyHigh"]`
+- `L44: pub const AA: &[&str] = &["Ninguno", "FXAA", "SMAA"]`
+- `L45: pub const OOT_AA: &[&str] = &["Del juego", "Sin nitidez"]`
+- `L46: pub const ANISOTROPY: &[&str] = &["Automático", "Predeterminado", "2x", "4x", "8x", "16x"]`
+- `L47: pub const CPU_BACKEND: &[&str] = &["Dynarmic", "NCE", "Hypervisor"]`
+- `L48: pub const CPU_ACCURACY: &[&str] = &["Automática", "Precisa", "Insegura", "Paranoica", "Depuración"]`
+- `L49: pub const MEMORY_LAYOUT: &[&str] = &["4 GB", "6 GB", "8 GB", "10 GB", "12 GB"]`
+- `L50: pub const APPLET_MODE: &[&str] = &["HLE", "LLE", "Desactivado"]`
+- `L51: pub const GPU_LOG_LEVEL: &[&str] = &["Desactivado", "Errores", "Estándar", "Detallado", "Todo"]`
+- `L52: pub const IR_DEVICE: &[&str] = &["auto"]`
+- `L53: pub const IR_CANONICAL: &[&str] = &["auto"]`
+- `L54: pub const TOUCH_MAP: &[&str] = &["Predeterminado", "Izquierda", "Derecha", "Ambas"]`
+- `L55: pub const TIMEZONE: &[&str] = &["Automático", "Predeterminado", "CET", "CST6CDT", "Cuba", "EET", "Egipto", "Eire", "EST", "EST5EDT", "GB", "GB-Eire", "GMT", "GMT+0", "GMT-0", "GMT0", "Greenwich", "Hongkong", "HST", "Islandia", "Irán", "Israel", "Jamaica", "Japón", "Kwajalein", "Libia", "MET", "MST", "MST7MDT", "Navajo", "NZ", "NZ-CHAT", "Polonia", "Portugal", "PRC", "PST8PDT", "ROC", "ROK", "Singapur", "Turquía", "UCT", "Universal", "UTC", "W-SU", "WET", "Zulu", ]`
+- `L62: pub const LANGUAGE: &[&str] = &["Japonés", "Inglés (EE. UU.)", "Francés", "Alemán", "Italiano", "Español", "Chino", "Coreano", "Neerlandés", "Portugués", "Ruso", "Chino (Taiwán)", "Inglés (Reino Unido)", "Francés (Canadá)", "Español (Latinoamérica)", "Chino simplificado", "Chino tradicional", "Portugués (Brasil)", "Polaco", "Tailandés", ]`
+- `L68: pub const REGION: &[&str] = &["Japón", "EE. UU.", "Europa", "Australia", "China", "Corea", "Taiwán"]`
+- `L69: pub const CONFIRM_STOP: &[&str] = &["Siempre", "Según el juego", "Nunca"]`
+- `L70: pub const UPDATE_CHANNEL: &[&str] = &["Estable", "Prueba"]`
 
-## `src/icons.rs`
+### Tipos
 
-| Símbolo | Firma / forma | Contrato |
-|---|---|---|
-| `Icon` | `enum` de 53 variantes | Catálogo vectorial 16×16 dibujado con primitivas `egui::Shape`, sin glifos Unicode. |
-| `Icon::paint(self, ui, rect, color)` | `pub fn(&egui::Ui, egui::Rect, egui::Color32)` | Dibuja el símbolo escalado dentro de `rect`. |
-| `icon` / `icon_button` / `pill_button` / `icon_only_button` | `pub fn(&mut egui::Ui, ...) -> egui::Response` | Widgets con icono: símbolo suelto, pastilla 32 px (radio 17), pastilla con altura explícita y botón cuadrado. |
-| `card_frame` / `card_header` / `option_row` / `tint` / `rect_outline` | `pub fn(...)` | Tarjeta radio 18, cabecera con icono, fila de opción y utilidades de color. |
+- `L73: pub enum OptionKind`
+- `L88: pub struct OptionSpec`
+- `L98: pub struct OptionGroup`
+
+### Funciones y métodos
+
+- `L82: pub fn en(labels: &'static [&'static str]) -> Self`
+- `L106: pub fn opt_key(section: &str, key: &str) -> String`
+- `L150: pub fn catalog() -> Vec<OptionGroup>`
+- `L489: pub fn player_options(player: usize) -> Vec<OptionSpec>`
+- `L525: pub fn read_effective(lines: &[String]) -> HashMap<String, String>`
+- `L548: pub fn apply_options(lines: &mut Vec<String>, values: &HashMap<String, String>) -> usize`
+- `L561: pub fn display_value(kind: OptionKind, raw: &str) -> String`
+- `L580: pub fn normalise_enum(canonical: &[&str], raw: &str) -> String`
+
+---
+
+## `src/theme.rs`
+
+Paletas boscosas de 11 slots RGB, 6 presets, interpolación y aplicación de estilo egui; presets de wallpaper y editor de color.
+
+### Constantes y estáticos
+
+- `L11: pub const fn color(self) -> egui::Color32`
+- `L15: pub const fn alpha(self, a: u8) -> egui::Color32`
+
+### Tipos
+
+- `L8: pub struct Rgb(pub u8, pub u8, pub u8)`
+- `L21: pub struct Palette`
+- `L463: pub struct WallpaperPreset`
+- `L477: pub struct WallpaperChoice`
+
+### Funciones y métodos
+
+- `L36: pub fn presets() -> Vec<Palette>`
+- `L158: pub fn default_pine() -> Self`
+- `L162: pub fn default_forest() -> Self`
+- `L167: pub fn pokemon_presets() -> Vec<WallpaperPreset>`
+- `L294: pub fn from_image(path: &Path) -> Option<Palette>`
+- `L359: pub fn lerp(&self, other: &Palette, t: f32) -> Palette`
+- `L381: pub fn join(&self, other: &Palette) -> Palette`
+- `L397: pub fn apply(&self, ctx: &egui::Context)`
+- `L470: pub fn path(&self) -> PathBuf`
+- `L486: pub fn user_dir() -> PathBuf`
+- `L490: pub fn builtins() -> Vec<Self>`
+- `L503: pub fn load_user() -> Vec<Self>`
+- `L531: pub fn all(user: &[Self]) -> Vec<Self>`
+- `L540: pub fn pokemon_asset_path(file: &str) -> PathBuf`
+- `L570: pub fn rgb_field(ui: &mut egui::Ui, label: &str, value: &mut Rgb) -> bool`
+
+---
+
+## `src/ui/advanced_graphics.rs`
+
+Vista *Gráficos avanzados*: frame-skip, escalado, upscaler, generación de fotogramas, VSync, HDR, Fastmem, *GPU thread split* y *NX2 boost*.
+
+### Funciones y métodos
+
+- `L11: pub fn draw_advanced_graphics(&mut self, ui: &mut egui::Ui)`
+
+---
+
+## `src/ui/amiibo_view.rs`
+
+Vista *Amiibo*: bóveda, generación de ID aleatorio, montaje, formateo con copia y restauración.
+
+### Funciones y métodos
+
+- `L10: pub fn draw_amiibo(&mut self, ui: &mut egui::Ui)`
+
+---
+
+## `src/ui/appearance_view.rs`
+
+Vista *Colores y fondos*: editor RGB de 11 slots, selección de paleta, parámetros de fondo y control de banners.
+
+### Funciones y métodos
+
+- `L12: pub fn draw_appearance(&mut self, ui: &mut egui::Ui)`
+
+---
+
+## `src/ui/benchmark_view.rs`
+
+Vista *Benchmark*: lanzamiento de perfilado, sondeo asíncrono y exportación de resultados.
+
+### Tipos
+
+- `L10: pub type BenchmarkJob = Arc<Mutex<Option<Result<BenchmarkComparison, String>>>>`
+
+### Funciones y métodos
+
+- `L13: pub fn draw_benchmark(&mut self, ui: &mut egui::Ui)`
+- `L165: pub fn poll_benchmark(&mut self)`
+
+---
+
+## `src/ui/game_artwork_view.rs`
+
+Modal *Arte del juego*: fuentes en línea, búsqueda automática por ID, categorías, descarga, reescalado y aplicación de arte.
+
+### Tipos
+
+- `L22: pub enum OnlineSource`
+- `L38: pub struct ArtworkTarget`
+- `L44: pub struct ArtworkDialogState`
+
+### Funciones y métodos
+
+- `L61: pub fn open_for(&mut self, target: ArtworkTarget)`
+- `L74: pub fn close(&mut self)`
+- `L81: pub fn open_game_artwork(&mut self, idx: usize)`
+- `L105: pub fn poll_artwork_worker(&mut self)`
+- `L216: pub fn draw_game_artwork_modal(&mut self, ctx: &egui::Context)`
+
+---
+
+## `src/ui/game_bar.rs`
+
+Geometría DPI-aware de las ventanas de menú y barra, alternancia de pantalla completa, retorno a la biblioteca y barra superior integrada sobre la partida.
+
+### Funciones y métodos
+
+- `L13: pub fn menu_viewport_size() -> [f32; 2]`
+- `L45: pub fn sync_bar_viewport(&mut self)`
+- `L78: pub fn sync_menu_viewport(&mut self)`
+- `L102: pub fn toggle_game_fullscreen(&mut self)`
+- `L110: pub fn return_to_menu(&mut self, tab: Option<AppTab>)`
+- `L127: pub fn draw_game_bar(&mut self, ui: &mut egui::Ui)`
+
+---
+
+## `src/ui/import_view.rs`
+
+Vista *Importar perfil* y asistente modal con recuperación de importaciones interrumpidas.
+
+### Funciones y métodos
+
+- `L10: pub fn draw_import(&mut self, ui: &mut egui::Ui)`
+- `L122: pub fn draw_import_wizard(&mut self, ctx: &egui::Context)`
+
+---
+
+## `src/ui/library_view.rs`
+
+Vista Biblioteca: cuadrícula 2:3, lista, menú contextual, panel de detalles y apertura de carpetas.
+
+### Funciones y métodos
+
+- `L11: pub fn draw_library(&mut self, ui: &mut egui::Ui)`
+- `L442: pub fn open_in_explorer(path: &std::path::Path) -> Result<(), String>`
+
+---
+
+## `src/ui/logs_view.rs`
+
+Vista *Registros y sesión*: telemetría en vivo, log filtrable y editor de informe de compatibilidad.
+
+### Funciones y métodos
+
+- `L9: pub fn draw_logs(&mut self, ui: &mut egui::Ui)`
+- `L115: pub fn draw_report_editor(&mut self, ctx: &egui::Context)`
+
+---
+
+## `src/ui/menu_bar.rs`
+
+Barra de menús de cinco entradas, toolbar, barra lateral, barra de estado y diálogos de añadido y reescaneo de juegos.
+
+### Funciones y métodos
+
+- `L11: pub fn draw_menu_bar(&mut self, root: &mut egui::Ui)`
+- `L288: pub fn draw_sidebar(&mut self, ui: &mut egui::Ui)`
+- `L410: pub fn draw_status_bar(&mut self, root: &mut egui::Ui)`
+- `L445: pub fn add_games_dialog(&mut self)`
+- `L459: pub fn rescan_library(&mut self)`
+- `L465: pub fn restore_pine_theme(&mut self)`
+
+---
 
 ## `src/ui/mod.rs`
 
-| Símbolo | Firma / tipo | Contrato |
-|---|---|---|
-| `AppTab` | `enum` (10) | `Library`, `Options`, `Amiibo`, `AdvancedGraphics`, `Appearance`, `ModStore`, `System`, `Import`, `Logs`, `Benchmark`; `label(self)`. |
-| `LibraryFilter` | `enum` (3) | `All`, `Favorites`, `Recent`; `label(self) -> &'static str`. |
-| `LibraryView` | `enum` (2) | `Grid`, `List`: portadas 2:3 o filas compactas. |
-| `RomaslatorApp` | `struct` | Estado compartido de la UI: `cfg`, `library`, `mod_store`, `wallpaper_engine`, `session`, `tab`, `selected_game`, `selected_banner_for`, `selected_banner_path`, `game_bar_mode`, filtros, asistentes, banderas de guardado y `frame_watch`. |
-| `new` | `pub fn(cc: &eframe::CreationContext<'_>, config_path: Option<PathBuf>) -> Self` | Aplica `--config`, carga y valida estado, escanea biblioteca, aplica paleta, prepara asistente de importación. |
-| `push_log` | `pub fn(&mut self, line: LogLine)` | Añade a la sesión activa o refleja en `status_message`. |
-| `mark_dirty`, `save_now` | `pub fn(&mut self)` | Marcan cambios y persisten config + biblioteca + mods. |
-| `active_palette`, `apply_theme`, `tint_color`, `rgb_from_color` | `pub fn` | Helpers de paleta y conversión de color. |
-| `filtered_games` | `pub fn(&self) -> Vec<usize>` | Índices de juegos que coinciden con `search` por título o `title_id`. |
-| `refresh_selected_banner`, `selected_banner_for`, `selected_banner_path` | `pub fn` / campos | Resuelven `GameEntry::banner_path()` del juego seleccionado y fijan el banner en `BannerEngine` crossfadeando al cambiar de juego. |
-| `launch_selected`, `stop_session` | `pub fn(&mut self)` | Inician `EmulationSession::start` con `mod_store.effective_paths` antes de guardar biblioteca e instalar el hook, o detienen la sesión. |
-| `header_card`, `header_card_static`, `section_title`, `section_title_static` | `pub fn` | Tarjetas y títulos de sección con la paleta activa; las variantes `_static` permiten dibujar sin `&self`. |
-| `eframe::App::logic` | `fn(&mut self, ctx, frame)` | Reloj de frames, `session.tick`, eventos de `F11Watcher`, `ensure_game_maximized`, repaints, autoguardado y tiempo jugado. |
-| `eframe::App::ui` | `fn(&mut self, ui, frame)` | Aplica tema, pinta fondo y banda del banner en `Order::Background`, barra de menús/toolbar, panel lateral o barra de juego, despacha vista y modales. |
+Estado global `RomaslatorApp`, enumeraciones de navegación, arranque y parada de sesión, ajustes en caliente de audio y frame-skip, guardado diferido e implementación de `eframe::App`.
 
-## Vistas `src/ui/`
+### Módulos
 
-| Archivo | Función | Contrato |
-|---|---|---|
-| `menu_bar.rs` | `draw_menu_bar(&mut self, root: &mut egui::Ui)` | `egui::MenuBar` (`Archivo`, `Emulación`, `Ver`, `Herramientas`, `Ayuda`), toolbar configurable, FPS, acciones de sesión. |
-| | `draw_sidebar(&mut self, ui)` | Panel lateral estilo Romaslator: filtros con contadores, raíces de juegos, modo de consola, opciones, Amiibo, lanzamiento en pantalla completa/ocultar ventana, guardados y autoload. |
-| | `draw_status_bar(&mut self, root)` | Línea de estado: mensaje, frame-skip, FPS, mods y juegos. |
-| | `add_games_dialog`, `rescan_library`, `restore_pine_theme` | Diálogo de juegos (`nsp/xci/nro/nca/nup`), reescaneo y restauración del tema pino mate. |
-| `library_view.rs` | `draw_library(&mut self, ui)` | Cabecera de filtro, cuadrícula/lista con scroll limitado y panel de detalles fijo abajo. |
-| | `draw_library_grid`, `draw_library_list`, `game_context_menu` | Portadas 2:3 con `cover_texture` cacheada, filas compactas y menú contextual (iniciar, favorito, guardados, mods, carpeta, informe). |
-| | `draw_game_details(&mut self, ui)` | Favorito, lanzar en pantalla completa, abrir carpetas de guardados y mods, override de resolución, addons y notas por juego. |
-| | `cover_texture`, `truncate(&str, usize) -> String`, `open_in_explorer(&Path) -> Result<(), String>` | Caché de texturas por `title_id:ruta`, recorte de texto y `explorer`/`xdg-open`. |
-| `advanced_graphics.rs` | `draw_advanced_graphics(&mut self, ui)` | Cabecera con *Restablecer gráficos* y *Aplicar recomendados*, y tres secciones. |
-| | `apply_recommended_graphics(&mut self)` | Restaura perfil recomendado incluyendo `FrameSkipConfig::default()`. |
-| | `draw_frameskip_section(&mut self, ui)` | **Frame-skip genérico global**: modo, activar, target FPS, suelo, máximo, histeresis, ventana, rachas, spike boost, compensación, aprendizaje, guardia de entrada y telemetría. |
-| | `draw_renderer_section(&mut self, ui)` | Escala, upscaler, frame generation, VSync, límite FPS, backend, HDR, dithering, modo dock. |
-| | `draw_enhancements_section(&mut self, ui)` | GPU thread split, NX2 boost, hilos CPU, fastmem, cachés, compilación asíncrona, overlay de rendimiento. |
-| `appearance_view.rs` | `draw_appearance(&mut self, ui)` | Selector de paleta + editor + controles de fondo. |
-| | `draw_palette_editor_static(ui, p, pal, ...)` | Edición RGB de los 11 slots y radio/brillo de tarjetas. |
-| | `draw_wallpaper_controls_static(ui, p, wp) -> bool` | Selección de tipo y archivo, y todos los ajustes de `WallpaperAdjust`. |
-| `mod_store_view.rs` | `draw_mod_store(&mut self, ui)` | Carga de catálogo JSON, filtros/categorías, instalación ZIP, activado por título, desinstalación y apertura de carpetas. |
-| | `open_url(&str) -> Result<(), String>` | `cmd /C start` / `xdg-open`. |
-| `game_bar.rs` | `menu_viewport_size() -> [f32; 2]`, `sync_bar_viewport`, `sync_menu_viewport`, `toggle_game_fullscreen`, `return_to_menu`, `draw_game_bar` | Barra superior sobre el juego, viewport adaptada al DPI, F11 / Ctrl+F11 / Esc y *Volver al menú* con biblioteca cargada. |
-| `game_artwork_view.rs` | `draw_game_artwork(&mut self, ui)` | Modal «Arte del juego»: galería local, pestañas Cuadrícula/Hero/Banner/Icono, búsqueda en línea/API, aplicar/quitar arte e invalidación del banner. |
-| `benchmark_view.rs` | `draw_benchmark(&mut self, ui)` | Vista Rendimiento y comparación de sesiones. |
-| `system_view.rs` | `draw_system(&mut self, ui)` | Consola/región/idioma, controles, rutas editables, raíces de biblioteca, firmware/claves y ranuras 1–8. |
-| `import_view.rs` | `draw_import(&mut self, ui)` | Lista de perfiles detectados, selección de modo y ejecución de `execute_import`. |
-| | `draw_import_wizard(&mut self, ctx)` | Modal de primera ejecución y recuperación de importación interrumpida. |
-| `logs_view.rs` | `draw_logs(&mut self, ui)` | Telemetría de sesión (FPS EMA, EMA ms, p95, saltos, presentados/total, GPU, PID), controles vectoriales y log filtrable. |
-| | `draw_report_editor(&mut self, ctx)` | Modal para revisar y editar el `CompatibilityReport` antes de enviarlo. |
-| `options_view.rs` | `draw_options(&mut self, ui)` | Navegación por 14 secciones, buscador, widgets tipados y pestaña Jugadores 0–9 del catálogo completo. |
-| `amiibo_view.rs` | `draw_amiibo(&mut self, ui)` | Bóveda NTAG215, importar, ID aleatorio, montar/desmontar, info, formatear con copia, restaurar y lista de copias. |
+- `L4: pub mod advanced_graphics`
+- `L5: pub mod appearance_view`
+- `L6: pub mod benchmark_view`
+- `L7: pub mod game_bar`
+- `L8: pub mod game_artwork_view`
+- `L9: pub mod import_view`
+- `L10: pub mod library_view`
+- `L11: pub mod amiibo_view`
+- `L12: pub mod logs_view`
+- `L13: pub mod menu_bar`
+- `L14: pub mod mod_store_view`
+- `L15: pub mod options_view`
+- `L16: pub mod system_dialogs`
+- `L17: pub mod system_view`
+
+### Constantes y estáticos
+
+- `L72: pub const OPTION_TABS: [AppTab; 9] = [AppTab::Options, AppTab::Amiibo, AppTab::AdvancedGraphics, AppTab::Appearance, AppTab::ModStore, AppTab::System, AppTab::Import, AppTab::Logs, AppTab::Benchmark, ]`
+
+### Tipos
+
+- `L36: pub enum AppTab`
+- `L50: pub enum LibraryFilter`
+- `L57: pub enum LibraryView`
+- `L105: pub struct RomaslatorApp`
+
+### Funciones y métodos
+
+- `L63: pub fn label(self) -> &'static str`
+- `L85: pub fn label(self) -> &'static str`
+- `L100: pub fn option_index(self) -> Option<usize>`
+- `L176: pub fn new(cc: &eframe::CreationContext<'_>, config_path: Option<std::path::PathBuf>) -> Self`
+- `L294: pub fn push_log(&mut self, line: LogLine)`
+- `L305: pub fn apply_live_audio(&mut self)`
+- `L337: pub fn apply_live_frameskip(&mut self)`
+- `L364: pub fn toggle_audio_mute(&mut self)`
+- `L377: pub fn adjust_audio(&mut self, percent: i32)`
+- `L387: pub fn refresh_audio_devices(&mut self)`
+- `L391: pub fn mark_dirty(&mut self)`
+- `L395: pub fn save_now(&mut self)`
+- `L406: pub fn active_palette(&self) -> &Palette`
+- `L410: pub fn apply_theme(&self, ctx: &egui::Context)`
+- `L435: pub fn tint_color(&self, c: egui::Color32, alpha: u8) -> egui::Color32`
+- `L441: pub fn rgb_from_color(c: egui::Color32) -> Rgb`
+- `L445: pub fn filtered_games(&self) -> Vec<usize>`
+- `L477: pub fn refresh_selected_banner(&mut self)`
+- `L485: pub fn launch_selected(&mut self)`
+- `L612: pub fn stop_session(&mut self)`
+- `L622: pub fn header_card(&self, ui: &mut egui::Ui, title: &str, subtitle: &str)`
+- `L626: pub fn header_card_static(ui: &mut egui::Ui, p: &crate::theme::Palette, title: &str, subtitle: &str)`
+- `L640: pub fn section_title(&self, ui: &mut egui::Ui, title: &str)`
+- `L644: pub fn section_title_static(ui: &mut egui::Ui, p: &crate::theme::Palette, title: &str)`
+- `L650: pub fn go_back(&mut self)`
+- `L669: pub fn cycle_option(&mut self, delta: isize)`
+- `L678: pub fn draw_options_nav(&mut self, ui: &mut egui::Ui)`
+
+---
+
+## `src/ui/mod_store_view.rs`
+
+Vista *Mod Store*: carga del catálogo, filtros, instalación, activación por título y desinstalación.
+
+### Funciones y métodos
+
+- `L7: pub fn draw_mod_store(&mut self, ui: &mut egui::Ui)`
+
+---
+
+## `src/ui/options_view.rs`
+
+Vista *Opciones del emulador*: navegación por 14 secciones, buscador, widgets tipados y pestaña Jugadores 0–9.
+
+### Funciones y métodos
+
+- `L12: pub fn draw_options(&mut self, ui: &mut egui::Ui)`
+
+---
+
+## `src/ui/system_dialogs.rs`
+
+Diálogos de *Claves del sistema* y *Buscar actualizaciones…*, con sondeo de eventos del actualizador.
+
+### Funciones y métodos
+
+- `L11: pub fn start_update_check(&mut self)`
+- `L25: pub fn start_update_install(&mut self, info: UpdateInfo)`
+- `L38: pub fn poll_update_events(&mut self, ctx: &egui::Context)`
+- `L76: pub fn draw_keys_dialog(&mut self, ctx: &egui::Context)`
+- `L163: pub fn draw_updater_dialog(&mut self, ctx: &egui::Context)`
+
+---
+
+## `src/ui/system_view.rs`
+
+Vista *Sistema y controles*: consola, región, idioma, controles, audio, rutas, firmware/claves y ranuras de estado.
+
+### Funciones y métodos
+
+- `L10: pub fn draw_system(&mut self, ui: &mut egui::Ui)`
+
+---
+
+## `src/updater.rs`
+
+Comprobación de `/releases/latest` en GitHub, comparación semver y descarga/aplicación del ZIP portable con límites de tamaño y helper temporal.
+
+### Tipos
+
+- `L18: pub struct UpdateInfo`
+- `L28: pub enum UpdateCheck`
+- `L34: pub enum UpdateEvent`
+
+### Funciones y métodos
+
+- `L56: pub fn version_is_newer(remote: &str, current: &str) -> bool`
+- `L90: pub fn check_latest() -> Result<UpdateCheck, String>`
+- `L182: pub fn apply_update(info: &UpdateInfo) -> Result<String, String>`
+
+---
+
+## `src/wallpaper.rs`
+
+Motor de fondos: Pino Mate uniforme, bosque procedimental a 4 Hz, imagen, GIF animado y banner del juego en `Order::Background`, con ajustes completos y caché invalidada por `mtime`.
+
+### Constantes y estáticos
+
+- `L21: pub const PINE_RGB: [u8; 3] = [25, 56, 38]`
+
+### Tipos
+
+- `L24: pub enum WallpaperKind`
+- `L49: pub enum WallpaperFit`
+- `L68: pub struct WallpaperAdjust`
+- `L103: pub struct WallpaperConfig`
+- `L124: pub struct WallpaperEngine`
+
+### Funciones y métodos
+
+- `L35: pub fn label(self) -> &'static str`
+- `L57: pub fn label(self) -> &'static str`
+- `L120: pub fn render_pine(w: u32, h: u32) -> RgbaImage`
+- `L149: pub fn new() -> Self`
+- `L169: pub fn error(&self) -> Option<&str>`
+- `L173: pub fn is_transitioning(&self) -> bool`
+- `L177: pub fn invalidate(&mut self)`
+- `L185: pub fn paint(&mut self, ctx: &egui::Context, rect: egui::Rect, cfg: &WallpaperConfig, dt: f32, pointer: Option<egui::Vec2>, )`
+- `L351: pub fn select_banner(&mut self, path: Option<PathBuf>)`
+- `L357: pub fn paint_banner_window(&mut self, ctx: &egui::Context, rect: egui::Rect, cfg: &WallpaperConfig, dt: f32, )`
+- `L558: pub fn render_forest(w: u32, h: u32, time: f32) -> RgbaImage`
+
+---
+
+## Resumen de verificación
+
+| Magnitud | Valor |
+|---|---|
+| Archivos `.rs`documentados | 36 |
+| Pruebas unitarias `#[test]` | 56 |
+| Secciones del catálogo de opciones | 14 |
+| Especificaciones globales / por jugador | 289 / 9 |
+| Iconos vectoriales | 54 |

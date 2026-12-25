@@ -1,76 +1,108 @@
 # Inventario de archivos y secciones
 
-Cada archivo del repositorio, su cometido y las secciones que lo componen.
+**Versión documentada:** 1.0.4 · **Código fuente:** 36 archivos `.rs`, 16 703 líneas, 56 pruebas unitarias
 
-## Raíz
+Este inventario enumera la totalidad de archivos del repositorio, su función, sus secciones principales y su dimensión en líneas en el caso de los módulos Rust. La correspondencia entre tipos y funciones públicas se detalla en [`FUNCIONES.md`](FUNCIONES.md).
 
-| Archivo | Secciones / contenido |
-|---|---|
-| `Cargo.toml` | `[package]` (`romaslator` 1.0.0, edition 2021, GPL-3.0-only) y `[dependencies]` (`eframe 0.38.1` sin default-features con `glow`, `default_fonts`, `clipboard`; `egui 0.38.1`; `image 0.25.8`; `gif 0.13.1`; `serde`, `serde_json`, `rfd`, `walkdir`, `dirs`, `zip`, `sha2`, `hex`, `tracing`, `tracing-subscriber`, `chrono`) |
-| `Cargo.lock` | Versiones exactas resueltas del grafo de dependencias |
-| `README.md` | Presentación, estado del build, inicio rápido, features, árbol, docs, rutas de datos, licencia |
-| `TODO.md` | Tareas abiertas: núcleo JIT, renderer Vulkan, GPU thread split, HLE, controles, catálogo remoto, redes, empaquetado |
-| `LICENSE` | SPDX `GPL-3.0-only` y enlace al texto completo |
-| `.gitignore` | `/target/`, datos de usuario, respaldos de config, IDEs y artefactos de SO |
+---
 
-## `assets/`
+## 1. Raíz del repositorio
 
 | Archivo | Contenido |
 |---|---|
-| `mod_catalog.json` | Esquema 1, fecha `2026-12-24`, 6 entradas: `forest-fsr-boost`, `global-adaptive-fs`, `mx-deluxe-60`, `pokopia-hdr-tone`, `starfox-widescreen`, `arcropolis-framework` |
-| `wallpaper_forest.html`, `wallpaper_matte.html`, `wallpaper_moss.html`, `wallpaper_night.html` | Fondos HTML de ejemplo con `:root`, `background-color`, `radial-gradient`, `linear-gradient` y `<svg>` con `<rect>`, `<circle>`, `<ellipse>` |
-| `icon_source.jpg` | JPEG 350×350 base del icono adaptado |
-| `romaslator.ico` | ICO multi-resolución con borde verde bosque redondeado |
-| `romaslator_16.png`, `_32.png`, `_64.png`, `_256.png`, `_512.png` | Iconos PNG sueltos; `_256.png` está embebido en `src/main.rs` |
+| `Cargo.toml` | `[package]` (`romaslator` **1.0.4**, edition 2021, `GPL-3.0-only`, `build = "build.rs"`) y `[dependencies]`: `eframe 0.38.1` (sin *default-features*, con `glow`, `default_fonts`, `clipboard`), `egui 0.38.1`, `image 0.25.8`, `gif 0.13.1`, `serde 1.0.219`, `serde_json 1.0.140`, `rfd 0.15.4`, `walkdir 2.5.0`, `dirs 6.0.0`, `zip 2.4.2`, `sha2 0.10.9`, `hex 0.4.3`, `tracing 0.1.41`, `tracing-subscriber 0.3.19`, `chrono 0.4.41`; `[build-dependencies]`: `winresource 0.1` |
+| `Cargo.lock` | Grafo completo de dependencias con versiones resueltas |
+| `README.md` | Registro técnico principal: justificación y madurez, estado del build, galería, recorrido, arquitectura funcional, estructura y documentación |
+| `TODO.md` | Trabajo abierto ordenado por dependencia técnica |
+| `LICENSE` | Identificador SPDX `GPL-3.0-only` y referencia al texto de la licencia |
+| `.gitignore` | Exclusiones de `/target/`, datos de usuario, respaldos de configuración, IDEs y artefactos del sistema |
+| `build.rs` | Generación de recursos Win32 del ejecutable mediante `winresource` |
 
-## `src/` — núcleo
+---
 
-| Archivo | Líneas | Secciones |
-|---|---:|---|
-| `src/main.rs` | 139 | `ICON_PNG` embebido, `attach_console()` solo para `--version`/`--help`, `main()` (CLI, tracing, `IconData`, `NativeOptions`, `run_native`, arranque directo de juego, `windows_subsystem = "windows"`) |
-| `src/lib.rs` | 21 | Declaración de `amiibo`, `artwork`, `audio`, `banner`, `benchmark`, `config`, `core_bridge`, `emulation`, `frameskip`, `html_wallpaper`, `icons`, `import`, `library`, `mod_store`, `options`, `theme`, `ui`, `wallpaper` |
-| `src/audio.rs` | 313 | Control de volumen y silencio en vivo por sesión WASAPI del PID del núcleo (`set_process_volume`) y enumeración de dispositivos de salida (`output_devices`), mediante FFI `ole32` sin crates adicionales |
-| `src/core_bridge.rs` | 1038 | `find_core`, `ruta del perfil heredado`, `read_ini_lines`, `base_config_lines`, `set_ini_value`, `find_ini_value`, `apply_title_overrides`, `map_language`, `map_region`, `backend_id`, `aa_id`, `forward_slashes`, `apply_audio_settings`, `write_core_config` (catálogo, Amiibo, `fullscreen_mode=0`, `[UI] fullscreen=false` y audio real al final), `retitle_core_window` (FPS + título sin marcas), `find_game_hwnd`, `ensure_game_maximized`, `toggle_game_fullscreen` (`SWP_NOSENDCHANGING`), `F11Watcher` (`Hotkey::{Fullscreen,Bar,Mute,VolumeUp,VolumeDown}`), `launch_core` (sin `-f`, `CREATE_NO_WINDOW`), tests |
-| `src/config.rs` | 737 | `PathConfig`, `CONFIG_OVERRIDE`/`set_config_override`, `config_dir`, `data_dir`, `Upscaler`, `ConsoleMode`, `GraphicsConfig` (22 campos), `SystemConfig` (20 campos, motor `Auto`/Cubeb y volumen `1.0`, 7 claves propias de audio, `migrate_audio`), `BannerConfig`, `ThemeConfig`, `ModStoreConfig`, `AmiiboConfig`, `AppConfig` (`launch_fullscreen`, `core_options`) + `sync_core_options`, `config_file`/`load`/`save`/`ensure_directories`, tests |
-| `src/artwork.rs` | 863 | Cliente WinHTTP sin crates adicionales, `api_prefix`, `fetch_gallery`, búsqueda en línea, caché `artwork/sgdb/api/<16hex>.json`, worker `mpsc`, separación de arte vertical y ancho |
-| `src/banner.rs` | 362 | `BannerEngine`, `select_path`/`activate_preferred`, `preferred_path`, `rescan`, `paint(..., layer)` con crossfade, `banner_for_game`, test de selección fijada |
-| `src/benchmark.rs` | 318 | Perfilado de sesión, lectura de FPS desde `LAST_CORE_FPS` y `core_window_caption`, tests |
-| `src/options.rs` | 623 | Catálogo de 14 secciones INI (`UI` con `applies_to_core=false`), `OptionKind` (Bool/Enum/Int/Float/Text), `OptionSpec`, `OPTION_GROUPS`, `player_options(0..9)`, `opt_key`, `read_effective`, `apply_options`, `display_value`, `normalise_enum`, 3 tests |
-| `src/amiibo.rs` | 339 | `NTAG215_BYTES=540`, `AmiiboError`, `AmiiboId`, `TagInfo`, `blank_tag`, `import_file`, `parse_tag`, `describe`, `list_tags`, `format_tag` (con copia), `restore_latest`, `list_backups`, `mount`, `unmount`, `mounted_tag`, `ensure_dirs`, 4 tests |
-| `src/icons.rs` | 600 | `Icon` (54 símbolos vectoriales 16×16, incluido `Icon::Muted`), `Icon::paint`, `icon`, `icon_button`, `small_button`, `checkbox`, `selectable_label`, `selectable_value`, `menu_button`, `card_frame`, `card_header`, `option_row`, `tint`, `rect_outline`, 1 test |
-| `src/theme.rs` | 258 | `Rgb`, `Palette` (11 slots), `presets()` (6 paletas: *Pino Mate*, *Bosque Profundo*, *Musgo y Roble*, *Claro del Bosque*, *Noche de Pinares*, *Helecho*), `default_pine`, `default_forest`, `join`, `apply`, `rgb_field`, estilo compacto |
-| `src/wallpaper.rs` | 667 | Constantes `PINE_RGB=[25,56,38]`, `MAX_W=1600`, `MAX_H=1000`, `FOREST_MAX_W=560`, `FOREST_MAX_H=360`, `MAX_GIF_FRAMES=120`; `WallpaperKind` (`Pine` por defecto), `WallpaperFit`, `WallpaperAdjust` (12 campos), `WallpaperConfig`, `render_pine`, `WallpaperEngine` (caché, GIF, reloj de bosque, mtime), `select_banner`, `paint` (`LayerId::background()`), `paint_banner_window` (`Order::Background`), `load_source`, `load_gif`, `fit_dimensions`, `to_color_image`, `adjust_image`, `adjust_image_in_place`, `tile_image`, `box_blur`, `render_forest`, `mix_rgb`, `scale_rgb` |
-| `src/html_wallpaper.rs` | 537 | `MAX_DIM=2048`, `Stop`, `Layer`, `SvgShape`, `SvgKind`, `render_html_wallpaper`, `x_norm`, `y_norm`, `alpha_over`, `sample_stops`, `collect_css`, `parse_css_vars`, `find_decl`, `resolve_var`, `parse_color`, `split_top_level`, `parse_background_value`, `parse_stops`, `parse_img_srcs`, `resolve_local`, `parse_svg_shapes`, `attribute`, `paint_svg_shape` |
-| `src/frameskip.rs` | 449 | `FrameSkipMode` (5 modos), `FrameSkipConfig` (15 campos), `FrameDecision`, `LearnedProfile`, `AdaptiveFrameSkip`, `MAX_LEARNED=512`, `on_frame`, `percentile`, `record_learning`, 6 tests unitarios |
-| `src/library.rs` | 472 | `MAX_SCAN_FILES=20_000`, `GameFormat` (NSP/XCI/NRO/NCA/Nup/Other), `PerGameSettings`, `GameEntry` (`banner_path`), `Library`, `from_path`, `scan_roots`, `add_file`, `scan_addons`, resolución de `title_id` desde guardados, `normalize_name`, helpers de cabecera (`NUP`), carátula vertical y banner ancho |
-| `src/mod_store.rs` | 464 | `BUNDLED_CATALOG`, `MAX_ARCHIVE_BYTES=512 MiB`, `MAX_ENTRIES=4096`, `MAX_UNCOMPRESSED=2 GiB`; `ModCategory` (7), `CatalogEntry`, `ModCatalog`, `InstalledMod`, `ModStoreState`, `ModStore`; `install_zip`, `uninstall`, `effective_paths`, `safe_relative`, `sanitize_filename`, `slugify`, `file_sha256`, 5 tests |
-| `src/import.rs` | 627 | `ImportMode` (4), `EmulatorProfile` (5 perfiles compatibles detectados sin mostrar marcas), `DetectedProfile`, `ImportRecord`, `ImportState`, `detect_profiles`, `auto_adopt`, `execute_import`, `copy_tree`, `link_directory` (Windows/Unix), 3 tests |
-| `src/emulation.rs` | 729 | `SessionState` (6), `FirmwareStatus` + `inspect_firmware`, `CoreSettings` (incl. `core_options`, `amiibo_mount`, `launch_fullscreen`, `hide_window_on_launch`, `write_descriptor`), `LogLine`, `CompatibilityStatus` (7), `CompatibilityReport`, `host_gpu_name`, `EmulationSession::start` (lanza sin escribir descriptor), `core_running`/`poll_core`/`stop`, `legacy_save_dir`, `SaveSlot`, `SettingsBridge`, `CliArgs`, 2 tests |
-
-## `src/ui/` — vistas
-
-| Archivo | Líneas | Secciones |
-|---|---:|---|
-| `src/ui/mod.rs` | 689 | Declaración de 13 subvistas, `AppTab`, `OPTION_TABS` (8), `LibraryFilter`, `LibraryView`, `RomaslatorApp`, `refresh_selected_banner`/`selected_banner_for`/`selected_banner_path`, `launch_selected` (arranque rápido), `sync_game_window`, `stop_session`, `logic` (atajos, `ensure_game_maximized`, `menu_size`), `draw_options_nav`, `impl eframe::App` |
-| `src/ui/menu_bar.rs` | 456 | `draw_menu_bar` (`egui::MenuBar` con 5 menús, toolbar compacta, FPS y acciones vectoriales), `draw_sidebar` (filtros, raíces, modo consola, opciones, Amiibo, lanzamiento, guardados y autoload), `draw_status_bar`, `add_games_dialog`, `rescan_library`, `restore_pine_theme` |
-| `src/ui/game_bar.rs` | 290 | `menu_viewport_size` (DPI-aware), `sync_bar_viewport`, `sync_menu_viewport`, `toggle_game_fullscreen`, `return_to_menu`, `draw_game_bar` (F11, Ctrl+F11, Esc, *Volver al menú*) |
-| `src/ui/game_artwork_view.rs` | 641 | Modal «Arte del juego»: galería local, pestañas Cuadrícula/Hero/Banner/Icono, búsqueda en línea/API, aplicar y quitar arte, `rescan()` + invalidación del banner seleccionado |
-| `src/ui/benchmark_view.rs` | 184 | Vista Rendimiento y controles de perfilado |
-| `src/ui/options_view.rs` | 287 | `draw_options` (navegación por 14 secciones, buscador, widgets tipados y pestaña Jugadores 0–9), `draw_option_widget`, `options_key` |
-| `src/ui/amiibo_view.rs` | 216 | `draw_amiibo` (bóveda, ID aleatorio, montaje/desmontaje, info, formateo con copia, restauración y lista de copias), `options_key` |
-| `src/ui/library_view.rs` | 441 | `draw_library` (cuadrícula 2:3 / lista con scroll acotado y panel de detalles fijo), `draw_library_grid`, `draw_library_list`, `game_context_menu`, `draw_game_details`, `cover_texture`, `banner_texture`, `truncate`, `open_in_explorer` |
-| `src/ui/advanced_graphics.rs` | 223 | `draw_advanced_graphics`, `apply_recommended_graphics`, `draw_frameskip_section`, `draw_renderer_section`, `draw_enhancements_section` |
-| `src/ui/appearance_view.rs` | 260 | `draw_appearance`, `draw_palette_editor_static`, `draw_wallpaper_controls_static`, control de banners y arte |
-| `src/ui/mod_store_view.rs` | 224 | `draw_mod_store` (carga de catálogo, filtros, instalación, activado por título, desinstalación), `open_url` |
-| `src/ui/system_view.rs` | 201 | `draw_system` (consola/región/idioma, controles, rutas, raíces, firmware/claves, ranuras 1–8) |
-| `src/ui/import_view.rs` | 258 | `draw_import` (perfiles detectados y modo), `draw_import_wizard` (modal con recuperación de importación interrumpida), `clean_brands` (oculta marcas en pantalla) |
-| `src/ui/logs_view.rs` | 217 | `draw_logs` (telemetría en vivo y tabla de logs), `draw_report_editor` (informe de compatibilidad editable) |
-
-## `docs/`
+## 2. Recursos (`assets/`)
 
 | Archivo | Contenido |
 |---|---|
-| `ARQUITECTURA.md` | Capas, arranque, flujo por frame, flujo de dibujo, algoritmo de frame-skip, persistencia, frontera con núcleo y límites |
+| `mod_catalog.json` | Catálogo inicial del Mod Store (esquema 1, 6 entradas: `forest-fsr-boost`, `global-adaptive-fs`, `mx-deluxe-60`, `pokopia-hdr-tone`, `starfox-widescreen`, `arcropolis-framework`) |
+| `wallpaper_forest.html`, `wallpaper_matte.html`, `wallpaper_moss.html`, `wallpaper_night.html` | Fondos HTML/CSS/SVG locales de ejemplo, interpretados por `src/html_wallpaper.rs` |
+| `icon_source.jpg` | Imagen base de 350×350 adaptada para el icono del proyecto |
+| `romaslator.ico` | Icono multi-resolución (16/32/64/256/512) |
+| `romaslator_16.png`, `_32.png`, `_64.png`, `_256.png`, `_512.png` | Iconos PNG sueltos; `_256.png` se embebe en `src/main.rs` mediante `include_bytes!` |
+
+---
+
+## 3. Documentación (`docs/`)
+
+| Archivo | Contenido |
+|---|---|
+| `ARQUITECTURA.md` | Modelo de proceso, capas, arranque, flujos por frame y de dibujo, ciclo de sesión, motor de frame-skip, persistencia, límites y contratos externos |
 | `ARCHIVOS.md` | Este inventario |
-| `FUNCIONES.md` | Catálogo completo de structs, enums, constantes y funciones por archivo |
-| `INGENIERIA_INVERSA.md` | Arquitectura de referencia analizada, mapeo a Rust, decisiones de diseño y extras |
+| `FUNCIONES.md` | Catálogo de constantes, structs, enums y funciones públicas por módulo con su contrato |
+| `INGENIERIA_INVERSA.md` | Análisis del comportamiento de referencia, mapa de rasgos, decisiones de adaptación y extras propios |
+| `ASISTENCIA_IA.md` | Declaración de uso del modelo Big Pickle y enumeración concreta de los puntos de intervención |
+| `screenshots/` | Diez capturas PNG validadas: `01_biblioteca`, `03_amiibo`, `04_graficos_avanzados`, `05_colores_y_fondos`, `06_mod_store`, `07_sistema_y_controles`, `08_importar_perfil`, `09_registros_y_sesion`, `10_benchmark`, `11_starfox_en_ejecucion` |
+
+---
+
+## 4. Núcleo de dominio (`src/`)
+
+| Archivo | Líneas | Secciones y responsabilidades |
+|---|---:|---|
+| `src/main.rs` | 138 | `ICON_PNG` embebido, `attach_console()` solo para `-v`/`-h`, `main()` (CLI, `tracing`, `IconData`, `NativeOptions`, `run_native`, arranque directo de juego, `windows_subsystem = "windows"`) |
+| `src/lib.rs` | 23 | Declaración de los 19 módulos públicos: `amiibo`, `artwork`, `audio`, `banner`, `benchmark`, `config`, `core_bridge`, `emulation`, `frameskip`, `html_wallpaper`, `icons`, `import`, `keys`, `library`, `mod_store`, `options`, `theme`, `updater`, `wallpaper`, más `ui` |
+| `src/config.rs` | 740 | `PathConfig`, `CONFIG_OVERRIDE`/`set_config_override`, detección de puntos de reparse, `config_dir`, `data_dir`, `Upscaler`, `ConsoleMode`, `GraphicsConfig`, `SystemConfig` (7 claves propias de audio y `migrate_audio`), `BannerConfig`, `ArtworkConfig`, `UiCustomization`, `ModStoreConfig`, `AppConfig`, `sync_core_options`, `load`/`save`/`ensure_directories`, `sanitize_paths` |
+| `src/core_bridge.rs` | 1485 | `LAST_CORE_FPS`, `Hotkey`, `core_data_root`, `core_keys_dir`, `find_core`, `base_config_lines`, `sanitize_legacy_paths`, `set_ini_value`, `apply_audio_settings`, `apply_frameskip_settings`, `apply_brand_settings`, `write_core_config`, `parse_caption_fps`, `retitle_core_window`, FFI Win32, `work_area_px`, `embed_core_window`, `BootWatcher`, `F11Watcher`, `launch_core` (`EDEN_APPDATA_ROAMING`, `CREATE_NO_WINDOW`), `watch_logged_title_id`, `parse_logged_title` |
+| `src/emulation.rs` | 737 | `SessionState`, `FirmwareStatus`/`inspect_firmware`, `CoreSettings` (`from_config`, `write_descriptor`), `LogLine`, `CompatibilityStatus`, `CompatibilityReport`, `host_gpu_name`, `EmulationSession` (`start`, `poll_core`, `tick`, `pause`, `resume`, `stop`, `save_state`, `load_state`, `compatibility_report`), `SaveSlot`, `legacy_save_dir`, `SettingsBridge`, `CliArgs` |
+| `src/options.rs` | 623 | 39 constantes de enumeraciones canónicas, `OptionKind`, `OptionSpec`, `OptionGroup`, `catalog()` (14 secciones, 289 especificaciones), `player_options(0..9)` (9 por jugador), `opt_key`, `read_effective`, `apply_options`, `display_value`, `normalise_enum` |
+| `src/keys.rs` | 194 | `KEY_FILES` (`prod.keys`, `title.keys`), `owned_keys_dir`, `key_status`, `ensure_key_dirs`, `discover_key_dirs`, `import_keys_from`, `sync_keys_to_core`, `encrypted_container_needs_keys`, `launch_diagnostic` |
+| `src/updater.rs` | 220 | `RELEASES_LATEST`, `MAX_API_BYTES`, `MAX_ASSET_BYTES`, `UpdateInfo`, `UpdateCheck`, `UpdateEvent`, `version_is_newer`, `check_latest`, `apply_update` (helper temporal con `CREATE_NO_WINDOW`) |
+| `src/artwork.rs` | 1181 | Constantes de origen (nlib, Steam, SteamGridDB), `MAX_JSON_BYTES`, `MAX_IMAGE_BYTES`, `CACHE_TTL_SECS` (7 días), `ArtworkCategory` (5), `ArtworkItem`, `ArtworkRequest` (5 variantes), `ArtworkReply`, `ArtworkWorker`, `http_get` WinHTTP con `HTTP_QUERY_FLAG_NUMBER`, `auto_by_id`, `nlib_items`, caché, reescalado e importación local |
+| `src/banner.rs` | 385 | `BannerEngine` (`new`, `select_path`, `invalidate`, `rescan`, `paint` con crossfade), `banner_for_game`, filtro de arte ancho (`w/h >= 1.35`) |
+| `src/library.rs` | 467 | `MAX_SCAN_FILES = 20_000`, `GameFormat` (NSP/XCI/NRO/NCA/Nup/Other), `PerGameSettings`, `GameEntry`, `resolve_title_id_from_saves`, `cover_is_valid`, `find_cover_for_title`, `is_wide_art_path`, `Library` (`scan_roots`, `add_file`, `scan_addons`, `save`) |
+| `src/import.rs` | 556 | `ImportMode` (4), `EmulatorProfile`, `DetectedProfile`, `migrate_legacy_data_once`, `detect_profiles`, `ImportRecord`, `ImportState`, `execute_import`, `copy_tree`, `link_directory` |
+| `src/mod_store.rs` | 468 | `BUNDLED_CATALOG`, límites ZIP (512 MiB / 2 GiB / 4 096 entradas), `ModCategory` (7), `CatalogEntry`, `ModCatalog`, `InstalledMod`, `ModStoreState`, `ModStore` (`install_zip`, `uninstall`, `effective_paths`), `safe_relative`, `file_sha256` |
+| `src/amiibo.rs` | 339 | `NTAG215_SIZE = 540`, `CC_OFFSET`, `CC_BYTES`, `AMIIBO_ID_OFFSET`, `AmiiboId`, `TagInfo`, `AmiiboState`, `AmiiboError`, `validate`, `normalise`, `blank_tag`, `import_file`, `describe`, `list_tags`, `format_tag`, `restore_latest`, `list_backups`, `mount`, `unmount`, `mounted_tag` |
+| `src/frameskip.rs` | 449 | `FrameSkipMode` (5), `FrameSkipConfig` (15 campos, `effective_max_skip`), `FrameDecision`, `LearnedProfile`, `AdaptiveFrameSkip` (`MAX_LEARNED = 512`, `on_frame`, `percentile`, `record_learning`) |
+| `src/audio.rs` | 329 | FFI `ole32` (`Guid`, `PropKey`, `PropVariant`), `set_process_volume`, `output_devices`; variantes no Windows con retorno neutral |
+| `src/theme.rs` | 636 | `Rgb`, `Palette` (11 slots, `presets()` con 6 paletas, `from_image`, `lerp`, `join`, `apply`), `WallpaperPreset`, `WallpaperChoice` (`builtins`, `load_user`, `all`), `pokemon_presets`, `pokemon_asset_path`, `rgb_field` |
+| `src/wallpaper.rs` | 692 | `PINE_RGB = [25, 56, 38]`, `MAX_W/H`, `FOREST_MAX_W/H`, `MAX_GIF_FRAMES = 120`, `WallpaperKind`, `WallpaperFit`, `WallpaperAdjust`, `WallpaperConfig`, `render_pine`, `WallpaperEngine` (`paint`, `paint_banner_window`, `select_banner`, `invalidate`), `render_forest`, filtros y ajustes |
+| `src/html_wallpaper.rs` | 537 | `MAX_DIM = 2048`, `render_html_wallpaper`, `Stop`, `Layer`, `SvgShape`, `SvgKind`; variables `--*`, gradientes, `url()`, `<img>` y formas SVG |
+| `src/icons.rs` | 615 | `Icon` (54 variantes vectoriales 16×16, todas implementadas en `paint`), `icon`, `icon_button`, `pill_button`, `icon_only_button`, `card_frame`, `card_header`, `option_row`, `button`, `small_button`, `checkbox`, `selectable_label`, `selectable_value`, `menu_button` |
+| `src/benchmark.rs` | 318 | `BenchmarkSample`, `BenchmarkRun`, `BenchmarkComparison` (`summary`, `to_csv`), `run_comparison` |
+
+---
+
+## 5. Capa de interfaz (`src/ui/`)
+
+| Archivo | Líneas | Secciones y responsabilidades |
+|---|---:|---|
+| `src/ui/mod.rs` | 993 | Declaración de 14 subvistas, `AppTab`, `OPTION_TABS`, `LibraryFilter`, `LibraryView`, `RomaslatorApp` (`new`, `push_log`, `apply_live_audio`, `apply_live_frameskip`, `toggle_audio_mute`, `adjust_audio`, `save_now`, `apply_theme`, `filtered_games`, `refresh_selected_banner`, `launch_selected`, `stop_session`, `go_back`, `draw_options_nav`), `impl eframe::App` |
+| `src/ui/menu_bar.rs` | 483 | `draw_menu_bar` (5 menús y toolbar), `draw_sidebar`, `draw_status_bar`, `add_games_dialog`, `rescan_library`, `restore_pine_theme` |
+| `src/ui/game_bar.rs` | 308 | `menu_viewport_size` (DPI-aware), `sync_bar_viewport`, `sync_menu_viewport`, `toggle_game_fullscreen`, `return_to_menu`, `draw_game_bar` (F11, Ctrl+F11, Esc, *Volver al menú*, audio, frame-skip y FPS) |
+| `src/ui/game_artwork_view.rs` | 696 | `OnlineSource`, `ArtworkTarget`, `ArtworkDialogState` (`open_for`, `close`, `open_game_artwork`, `poll_artwork_worker`, `draw_game_artwork_modal`): búsqueda automática por ID, categorías, reescalado y fijación de arte |
+| `src/ui/library_view.rs` | 459 | `draw_library`, cuadrícula 2:3 y lista, menú contextual, panel de detalles, caché de texturas y `open_in_explorer` |
+| `src/ui/options_view.rs` | 305 | `draw_options`: navegación por las 14 secciones, buscador, widgets tipados y Jugadores 0–9 |
+| `src/ui/appearance_view.rs` | 489 | `draw_appearance`: editor de 11 slots RGB, 6 paletas, parametros del fondo y banners |
+| `src/ui/advanced_graphics.rs` | 236 | `draw_advanced_graphics`: frame-skip, escalado, upscaler, frame generation, VSync, HDR, Fastmem, *GPU thread split* y *NX2 boost* |
+| `src/ui/system_view.rs` | 258 | `draw_system`: consola, región, idioma, controles, audio, rutas, firmware, claves y ranuras 1–8 |
+| `src/ui/mod_store_view.rs` | 258 | `draw_mod_store`: carga de catálogo, filtros, instalación, activado por título y desinstalación |
+| `src/ui/import_view.rs` | 256 | `draw_import` y `draw_import_wizard`: perfiles detectados, modos y recuperación de importación interrumpida |
+| `src/ui/logs_view.rs` | 217 | `draw_logs` (telemetría y log filtrable) y `draw_report_editor` (informe de compatibilidad) |
+| `src/ui/amiibo_view.rs` | 216 | `draw_amiibo`: bóveda, ID aleatorio, montaje, formateo con copia y restauración |
+| `src/ui/system_dialogs.rs` | 213 | `start_update_check`, `start_update_install`, `poll_update_events`, `draw_keys_dialog`, `draw_updater_dialog` |
+| `src/ui/benchmark_view.rs` | 184 | `BenchmarkJob`, `draw_benchmark`, `poll_benchmark`: perfilado y exportación JSON/CSV |
+
+---
+
+## 6. Suma de verificación
+
+| Magnitud | Valor |
+|---|---|
+| Archivos `.rs` | 36 (20 en `src/`, 16 en `src/ui/`) |
+| Líneas de código Rust | 16 703 |
+| Módulos públicos en `lib.rs` | 19 + `ui` |
+| Iconos vectoriales | 54 |
+| Secciones del catálogo de opciones | 14 (289 globales + 9 × 10 jugadores) |
+| Pruebas unitarias `#[test]` | 56 |
+| Capturas en `docs/screenshots/` | 10 |
