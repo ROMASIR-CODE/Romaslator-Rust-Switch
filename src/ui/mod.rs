@@ -23,7 +23,7 @@ use crate::emulation::{CliArgs, CompatibilityStatus, EmulationSession, LogLine, 
 use crate::import::{DetectedProfile, ImportMode, ImportState};
 use crate::library::Library;
 use crate::mod_store::ModStore;
-use crate::theme::{Palette, Rgb};
+use crate::theme::{Palette, Rgb, WallpaperChoice};
 use crate::wallpaper::WallpaperEngine;
 use benchmark_view::BenchmarkJob;
 use game_artwork_view::ArtworkDialogState;
@@ -103,6 +103,10 @@ impl AppTab {
 
 pub struct RomaslatorApp {
     pub cfg: AppConfig,
+    pub display_palette: Palette,
+    pub user_wallpapers: Vec<WallpaperChoice>,
+    pub wallpaper_strip_scroll: f32,
+    pub preset_thumbnails: HashMap<String, egui::TextureHandle>,
     pub library: Library,
     pub mod_store: ModStore,
     pub wallpaper_engine: WallpaperEngine,
@@ -189,8 +193,13 @@ impl RomaslatorApp {
             || (detected_profiles.is_empty() == false && cfg.mod_store.installed.is_empty()
                 && !crate::config::config_dir().join("import_dismissed").exists());
 
+        let display_palette = cfg.theme.palette.clone();
         let mut app = Self {
             cfg,
+            display_palette,
+            user_wallpapers: WallpaperChoice::load_user(),
+            wallpaper_strip_scroll: 0.0,
+            preset_thumbnails: HashMap::new(),
             library,
             mod_store,
             wallpaper_engine,
@@ -345,11 +354,32 @@ impl RomaslatorApp {
     }
 
     pub fn active_palette(&self) -> &Palette {
-        &self.cfg.theme.palette
+        &self.display_palette
     }
 
     pub fn apply_theme(&self, ctx: &egui::Context) {
-        self.cfg.theme.palette.apply(ctx);
+        self.display_palette.apply(ctx);
+    }
+
+    fn compute_banner_rect(&self, ctx: &egui::Context, avail: egui::Rect) -> egui::Rect {
+        let b = &self.cfg.customization.banners;
+        let sidebar_w = ctx.data(|d| d.get_temp::<f32>(egui::Id::NULL.with("romaslator_sidebar_width"))).unwrap_or(186.0);
+        let main_x = avail.min.x + sidebar_w.min(avail.width() * 0.4);
+        let main_w = (avail.max.x - main_x).max(0.0);
+        let show_band = self.tab == AppTab::Library
+            && self.cfg.customization.artwork.show_library_banner
+            && b.enabled
+            && b.show_in_library
+            && (self.selected_banner_for.is_none() || self.selected_banner_path.is_some());
+        let band_h = if show_band {
+            let inset = b.inset.clamp(0.0, 120.0);
+            let inset_y = (inset * 0.45).clamp(6.0, 40.0);
+            (b.banner_height.clamp(120.0, 480.0) + 2.0 * inset_y)
+                .min(avail.height() * 0.44)
+        } else {
+            0.0
+        };
+        egui::Rect::from_min_size(egui::pos2(main_x, avail.min.y), egui::vec2(main_w, band_h))
     }
 
     pub fn tint_color(&self, c: egui::Color32, alpha: u8) -> egui::Color32 {
@@ -478,8 +508,8 @@ impl RomaslatorApp {
 
     pub fn header_card_static(ui: &mut egui::Ui, p: &crate::theme::Palette, title: &str, subtitle: &str) {
         egui::Frame::default()
-            .fill(p.panel_bg.alpha(215))
-            .stroke(egui::Stroke::new(1.0, p.border.alpha(180)))
+            .fill(p.panel_bg.color())
+            .stroke(egui::Stroke::new(1.0, p.border.color()))
             .corner_radius(egui::CornerRadius::same(8))
             .inner_margin(egui::Margin::symmetric(10, 7))
             .show(ui, |ui| {
@@ -535,10 +565,10 @@ impl RomaslatorApp {
         let p = self.active_palette().clone();
         let idx = self.tab.option_index().unwrap_or(0);
         egui::Frame::default()
-            .fill(p.panel_bg.alpha(232))
-            .stroke(egui::Stroke::new(1.0, p.border.alpha(190)))
+            .fill(p.panel_bg.color())
+            .stroke(egui::Stroke::new(1.0, p.border.color()))
             .corner_radius(egui::CornerRadius::same(8))
-            .inner_margin(egui::Margin::symmetric(10, 6))
+            .inner_margin(egui::Margin::symmetric(10, 2))
             .show(ui, |ui| {
                 ui.horizontal(|ui| {
                     if crate::icons::icon_only_button(ui, crate::icons::Icon::ArrowLeft, "Sección anterior (Alt+Izquierda)", p.menu_accent.color(), 26.0).clicked() {
@@ -566,7 +596,7 @@ impl RomaslatorApp {
                     });
                 });
             });
-        ui.add_space(8.0);
+        ui.add_space(2.0);
     }
 }
 
@@ -575,7 +605,7 @@ impl eframe::App for RomaslatorApp {
         if self.game_bar_mode {
             [0.0, 0.0, 0.0, 0.0]
         } else {
-            self.cfg.theme.palette.window_bg.alpha(232).to_normalized_gamma_f32()
+            self.display_palette.window_bg.alpha(250).to_normalized_gamma_f32()
         }
     }
 
@@ -583,6 +613,13 @@ impl eframe::App for RomaslatorApp {
         let dt = self.frame_watch.elapsed().as_secs_f32().clamp(0.001, 0.25);
         self.frame_watch = std::time::Instant::now();
         self.wallpaper_dt = dt;
+        if !self.game_bar_mode && self.display_palette != self.cfg.theme.palette {
+            let k = 1.0 - (-dt * 11.0).exp();
+            let blended = self.display_palette.lerp(&self.cfg.theme.palette, k);
+            self.display_palette = if k > 0.96 { self.cfg.theme.palette.clone() } else { blended };
+            self.display_palette.apply(ctx);
+            ctx.request_repaint_after(Duration::from_millis(16));
+        }
 
         // Tick the session's frame-skip telemetry with real core frame timing.
         // UI repaints run far slower than guest frames during gameplay, so
@@ -679,6 +716,9 @@ impl eframe::App for RomaslatorApp {
             return;
         }
         if !self.game_bar_mode && !self.window_hidden_for_game {
+            if self.wallpaper_engine.is_transitioning() {
+                ctx.request_repaint_after(Duration::from_millis(16));
+            }
             if self.cfg.theme.wallpaper.kind == crate::wallpaper::WallpaperKind::Gif {
                 ctx.request_repaint_after(Duration::from_millis(66));
             } else if self.cfg.theme.wallpaper.kind == crate::wallpaper::WallpaperKind::Banners
@@ -739,58 +779,79 @@ impl eframe::App for RomaslatorApp {
             self.menu_size = Some(size);
         }
 
-        // Keep the wallpaper painted behind every panel.
+        // Keep the wallpaper and banner painted behind every panel, button and
+        // selection control. A separate Order::Background layer would be
+        // registered later than the root panel layer and egui would draw it on
+        // top of the UI; enqueuing on LayerId::background() first avoids that.
         let screen = ctx.content_rect();
         let pointer = ctx.pointer_hover_pos().map(|p| (p - screen.center()) / screen.width().max(1.0));
         self.wallpaper_engine.paint(&ctx, screen, &self.cfg.theme.wallpaper, dt, pointer);
-
-        self.draw_menu_bar(ui);
         if self.selected_banner_for != self.selected_game {
             self.refresh_selected_banner();
         }
+        self.draw_menu_bar(ui);
+        // Bottom panel must claim its strip before the central panel consumes
+        // the remaining rect, otherwise the status line overlaps the content.
+        self.draw_status_bar(ui);
 
-        let band_rect = egui::CentralPanel::no_frame().show(ui, |ui| {
+        // Enqueue the banner on the base background layer after the chrome
+        // panels have reserved their strips but before CentralPanel paints any
+        // button or card. That keeps every control strictly above the banner.
+        let avail = ui.available_rect_before_wrap();
+        let band_rect = self.compute_banner_rect(&ctx, avail);
+        let wp_cfg = self.cfg.theme.wallpaper.clone();
+        if self.tab == AppTab::Library
+            && !self.artwork_state.open
+            && !self.show_import_wizard
+            && !self.show_report_editor
+        {
+            self.wallpaper_engine.paint_banner_window(&ctx, band_rect, &wp_cfg, dt);
+        }
+
+        egui::CentralPanel::no_frame().show(ui, |ui| {
             let avail = ui.available_rect_before_wrap();
-            let b = &self.cfg.customization.banners;
-            let band_h = if self.cfg.customization.artwork.show_library_banner
-                && b.enabled
-                && b.show_in_library
-                && (self.selected_banner_for.is_none() || self.selected_banner_path.is_some())
-            {
-                let inset = b.inset.clamp(0.0, 120.0);
-                let inset_y = (inset * 0.45).clamp(6.0, 40.0);
-                (b.banner_height.clamp(120.0, 480.0) + 2.0 * inset_y)
-                    .min(avail.height() * 0.40)
-            } else {
-                0.0
-            };
-            let band = egui::Rect::from_min_size(avail.min, egui::vec2(avail.width(), band_h));
+            let band_h = band_rect.height();
             if band_h > 0.0 {
                 ui.allocate_space(egui::vec2(avail.width(), band_h));
             }
             self.draw_sidebar(ui);
-            self.draw_options_nav(ui);
-            match self.tab {
-                AppTab::Library => self.draw_library(ui),
-                AppTab::Options => self.draw_options(ui),
-                AppTab::Amiibo => self.draw_amiibo(ui),
-                AppTab::AdvancedGraphics => self.draw_advanced_graphics(ui),
-                AppTab::Appearance => self.draw_appearance(ui),
-                AppTab::ModStore => self.draw_mod_store(ui),
-                AppTab::System => self.draw_system(ui),
-                AppTab::Import => self.draw_import(ui),
-                AppTab::Logs => self.draw_logs(ui),
-                AppTab::Benchmark => self.draw_benchmark(ui),
-            }
-            band
-        }).inner;
-
-        let wp_cfg = self.cfg.theme.wallpaper.clone();
-        if !self.artwork_state.open && !self.show_import_wizard && !self.show_report_editor {
-            self.wallpaper_engine.paint_banner_window(&ctx, band_rect, &wp_cfg, dt);
-        }
-
-        self.draw_status_bar(ui);
+            let sidebar_w = ui.ctx().data(|d| d.get_temp::<f32>(egui::Id::NULL.with("romaslator_sidebar_width"))).unwrap_or(186.0);
+            // One vertical scroll for the whole content column keeps every
+            // view reachable without clipping the status bar or the banner.
+            egui::ScrollArea::vertical()
+                .id_salt("romaslator_content_scroll")
+                .auto_shrink([false, false])
+                .show(ui, |ui| {
+                    ui.set_width((avail.width() - sidebar_w).max(120.0));
+                    // Option views sit on an opaque panel so neither wallpaper
+                    // nor banners can bleed through behind selection buttons.
+                    let p = self.active_palette().clone();
+                    let shell = if self.tab == AppTab::Library {
+                        egui::Frame::default()
+                    } else {
+                        egui::Frame::default()
+                            .fill(p.panel_bg.color())
+                            .stroke(egui::Stroke::new(1.0, p.border.color()))
+                            .corner_radius(egui::CornerRadius::same(8))
+                            .inner_margin(egui::Margin::symmetric(12, 8))
+                    };
+                    shell.show(ui, |ui| {
+                        self.draw_options_nav(ui);
+                        match self.tab {
+                            AppTab::Library => self.draw_library(ui),
+                            AppTab::Options => self.draw_options(ui),
+                            AppTab::Amiibo => self.draw_amiibo(ui),
+                            AppTab::AdvancedGraphics => self.draw_advanced_graphics(ui),
+                            AppTab::Appearance => self.draw_appearance(ui),
+                            AppTab::ModStore => self.draw_mod_store(ui),
+                            AppTab::System => self.draw_system(ui),
+                            AppTab::Import => self.draw_import(ui),
+                            AppTab::Logs => self.draw_logs(ui),
+                            AppTab::Benchmark => self.draw_benchmark(ui),
+                        }
+                    });
+                });
+        });
 
         if self.show_import_wizard {
             self.draw_import_wizard(&ctx);

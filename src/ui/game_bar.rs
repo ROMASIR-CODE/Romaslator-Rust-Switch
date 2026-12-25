@@ -104,8 +104,8 @@ impl RomaslatorApp {
         egui::Panel::top("romaslator_game_bar")
             .frame(
                 egui::Frame::default()
-                    .fill(p.panel_bg.alpha(226))
-                    .stroke(egui::Stroke::new(1.0, p.border.alpha(220)))
+                    .fill(p.panel_bg.color())
+                    .stroke(egui::Stroke::new(1.0, p.border.color()))
                     .inner_margin(egui::Margin::symmetric(8, 3)),
             )
             .show(ui, |ui| {

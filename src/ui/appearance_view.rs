@@ -3,9 +3,10 @@
 use crate::icons::{self, Icon};
 use super::RomaslatorApp;
 use crate::config::UiCustomization;
-use crate::theme::{rgb_field, Palette, Rgb};
-use crate::wallpaper::{WallpaperAdjust, WallpaperConfig, WallpaperFit, WallpaperKind};
+use crate::theme::{rgb_field, Palette, Rgb, WallpaperChoice};
+use crate::wallpaper::{to_color_image, WallpaperAdjust, WallpaperConfig, WallpaperFit, WallpaperKind};
 use eframe::egui;
+use std::path::PathBuf;
 
 impl RomaslatorApp {
     pub fn draw_appearance(&mut self, ui: &mut egui::Ui) {
@@ -37,9 +38,13 @@ impl RomaslatorApp {
         let mut dim_cards = self.cfg.theme.dim_inactive_cards;
         let mut changed = false;
 
+        ui.add_space(2.0);
+        let chosen = self.draw_wallpaper_gallery(ui, &p);
+        ui.add_space(10.0);
+
         ui.columns(2, |cols| {
             changed |= Self::draw_palette_editor_static(&mut cols[0], &p, &mut pal, &mut preset, &mut radius, &mut header_glow, &mut dim_cards);
-            changed |= Self::draw_wallpaper_controls_static(&mut cols[1], &p, &mut wp);
+            changed |= Self::draw_wallpaper_controls_static(&mut cols[1], &p, &mut wp, &mut pal, &mut preset);
         });
 
         ui.add_space(10.0);
@@ -57,9 +62,200 @@ impl RomaslatorApp {
             self.apply_theme(ui.ctx());
             self.mark_dirty();
         }
+        // Apply the selected wallpaper last: the panel snapshots above are
+        // older than the click and would otherwise revert the chosen theme.
+        if let Some(i) = chosen {
+            let choices = WallpaperChoice::all(&self.user_wallpapers);
+            if let Some(choice) = choices.get(i) {
+                self.apply_wallpaper_choice(choice);
+            }
+        }
         self.cfg.customization = cust;
         self.wallpaper_engine.banner_config = self.cfg.customization.banners.clone();
         self.mark_dirty();
+    }
+
+    fn apply_wallpaper_choice(&mut self, choice: &WallpaperChoice) {
+        let path = choice.path.clone();
+        if !path.is_file() {
+            self.status_message = format!("Fondo no encontrado: {}", path.display());
+            return;
+        }
+        self.cfg.theme.wallpaper.kind = WallpaperKind::Image;
+        self.cfg.theme.wallpaper.path = Some(path);
+        self.cfg.theme.wallpaper.adjust = WallpaperAdjust {
+            opacity: 0.88,
+            blur: 1.0,
+            brightness: 0.72,
+            ..WallpaperAdjust::default()
+        };
+        self.cfg.theme.palette = choice.palette.clone();
+        self.cfg.theme.preset = choice.name.clone();
+        self.wallpaper_engine.invalidate();
+        self.apply_theme(&self.ctx);
+        self.mark_dirty();
+        self.status_message = format!("Tema aplicado: {}", choice.name);
+    }
+
+    fn import_wallpapers(&mut self, sources: Vec<PathBuf>) {
+        let dir = WallpaperChoice::user_dir();
+        if std::fs::create_dir_all(&dir).is_err() {
+            self.status_message = "No se pudo crear la carpeta de fondos".into();
+            return;
+        }
+        let mut first: Option<PathBuf> = None;
+        let mut added = 0usize;
+        for src in sources {
+            let ext = src.extension().and_then(|s| s.to_str()).unwrap_or("png").to_ascii_lowercase();
+            let stem = src.file_stem().and_then(|s| s.to_str()).unwrap_or("fondo");
+            let safe: String = stem
+                .chars()
+                .map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' { c } else { '_' })
+                .collect();
+            let safe = if safe.is_empty() { "fondo".to_owned() } else { safe };
+            let mut dest = dir.join(format!("{safe}.{ext}"));
+            let mut n = 1usize;
+            while dest.exists() {
+                dest = dir.join(format!("{safe}_{n}.{ext}"));
+                n += 1;
+            }
+            if std::fs::copy(&src, &dest).is_ok() {
+                added += 1;
+                if first.is_none() {
+                    first = Some(dest);
+                }
+            }
+        }
+        self.user_wallpapers = WallpaperChoice::load_user();
+        if let Some(path) = first {
+            if let Some(choice) = self.user_wallpapers.iter().find(|c| c.path == path).cloned() {
+                self.apply_wallpaper_choice(&choice);
+            }
+        }
+        self.status_message = format!("{added} fondos añadidos a la galería");
+    }
+
+    fn draw_wallpaper_gallery(&mut self, ui: &mut egui::Ui, p: &Palette) -> Option<usize> {
+        let ctx = ui.ctx().clone();
+        let choices = WallpaperChoice::all(&self.user_wallpapers);
+        let mut chosen: Option<usize> = None;
+        let mut imported: Vec<PathBuf> = Vec::new();
+        let mut step: Option<f32> = None;
+        RomaslatorApp::header_card_static(
+            ui,
+            p,
+            "Fondos de pantalla · temas a juego",
+            "Desliza para recorrerlos, haz clic para aplicarlos o añade tus propias imágenes.",
+        );
+        ui.horizontal(|ui| {
+            if icons::icon_only_button(ui, Icon::ArrowLeft, "Fondos anteriores", p.menu_accent.color(), 26.0).clicked() {
+                step = Some(-320.0);
+            }
+            if icons::icon_only_button(ui, Icon::ArrowRight, "Fondos siguientes", p.menu_accent.color(), 26.0).clicked() {
+                step = Some(320.0);
+            }
+            if icons::button(ui, Icon::Add, "Añadir fondos…", p.menu_accent.color()).clicked() {
+                if let Some(paths) = rfd::FileDialog::new()
+                    .add_filter("Imágenes", &["png", "jpg", "jpeg", "webp", "bmp", "gif"])
+                    .pick_files()
+                {
+                    imported = paths;
+                }
+            }
+            if icons::button(ui, Icon::FolderOpen, "Carpeta de fondos", p.menu_accent.color()).clicked() {
+                let dir = WallpaperChoice::user_dir();
+                let _ = std::fs::create_dir_all(&dir);
+                let _ = super::library_view::open_in_explorer(&dir);
+            }
+        });
+
+        let mut offset = self.wallpaper_strip_scroll;
+        if let Some(delta) = step {
+            offset = (offset + delta).max(0.0);
+            self.wallpaper_strip_scroll = offset;
+        }
+        let out = egui::ScrollArea::horizontal()
+            .id_salt("romaslator_wallpaper_strip")
+            .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysVisible)
+            .horizontal_scroll_offset(offset)
+            .show(ui, |ui| {
+                ui.spacing_mut().item_spacing = egui::vec2(8.0, 8.0);
+                ui.horizontal(|ui| {
+                    for (i, choice) in choices.iter().enumerate() {
+                        let path = &choice.path;
+                        let active = self.cfg.theme.wallpaper.path.as_deref() == Some(path.as_path())
+                            && self.cfg.theme.preset == choice.name;
+                        let key = path.to_string_lossy().to_string();
+                        if !self.preset_thumbnails.contains_key(&key) && path.is_file() {
+                            if let Ok(img) = image::open(path) {
+                                let thumb = image::imageops::resize(
+                                    &img.to_rgba8(),
+                                    136,
+                                    70,
+                                    image::imageops::FilterType::Lanczos3,
+                                );
+                                let handle = ctx.load_texture(
+                                    format!("romaslator_wallpaper_{key}"),
+                                    to_color_image(&thumb),
+                                    egui::TextureOptions::LINEAR,
+                                );
+                                self.preset_thumbnails.insert(key.clone(), handle);
+                            }
+                        }
+                        let fill = if active { p.selected_bg.color() } else { p.card_bg.color() };
+                        let stroke = if active {
+                            egui::Stroke::new(2.0, p.glow.color())
+                        } else {
+                            egui::Stroke::new(1.0, p.border.color())
+                        };
+                        egui::Frame::default()
+                            .fill(fill)
+                            .stroke(stroke)
+                            .corner_radius(egui::CornerRadius::same(10))
+                            .inner_margin(egui::Margin::same(6))
+                            .show(ui, |ui| {
+                                ui.set_width(136.0);
+                                let (rect, _) = ui.allocate_exact_size(egui::vec2(136.0, 70.0), egui::Sense::hover());
+                                if let Some(handle) = self.preset_thumbnails.get(&key) {
+                                    ui.painter().image(
+                                        handle.id(),
+                                        rect,
+                                        egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)),
+                                        egui::Color32::WHITE,
+                                    );
+                                }
+                                ui.add_space(4.0);
+                                let a = choice.palette.menu_accent.color();
+                                if icons::button(ui, Icon::Palette, &choice.name, if active { p.glow.color() } else { a }).clicked() {
+                                    chosen = Some(i);
+                                }
+                                ui.horizontal(|ui| {
+                                    for swatch in [
+                                        choice.palette.menu_accent,
+                                        choice.palette.button_bg,
+                                        choice.palette.selected_bg,
+                                        choice.palette.glow,
+                                    ] {
+                                        let (r, _) = ui.allocate_exact_size(egui::vec2(22.0, 9.0), egui::Sense::hover());
+                                        ui.painter().rect_filled(r, egui::CornerRadius::same(3), swatch.color());
+                                    }
+                                });
+                            });
+                    }
+                });
+            });
+        self.wallpaper_strip_scroll = out.state.clamped_offset().x;
+        let max_offset = (out.content_size.x - out.inner_rect.width()).max(0.0);
+        if max_offset > 1.0 {
+            let mut pos = self.wallpaper_strip_scroll;
+            if ui.add(egui::Slider::new(&mut pos, 0.0..=max_offset).text("Deslizar fondos")).changed() {
+                self.wallpaper_strip_scroll = pos;
+            }
+        }
+        if !imported.is_empty() {
+            self.import_wallpapers(imported);
+        }
+        chosen
     }
 
     fn draw_banner_and_bar_static(
@@ -72,6 +268,7 @@ impl RomaslatorApp {
         RomaslatorApp::header_card_static(ui, p, "Banners de juegos y barra de emulación",
             "Faja negro mate con transición difuminada y barra superior sobre el juego.");
         let b = &mut cust.banners;
+        b.blur = 0.0;
         icons::checkbox(ui, Icon::Game, &mut b.enabled, "Mostrar banners de juegos instalados", p.menu_accent.color());
         ui.add(egui::Slider::new(&mut b.interval_seconds, 1.5..=30.0).text("Segundos por banner"));
         ui.add(egui::Slider::new(&mut b.crossfade_seconds, 0.2..=5.0).text("Difuminado de transición (s)"));
@@ -80,7 +277,6 @@ impl RomaslatorApp {
         ui.add(egui::Slider::new(&mut b.banner_height, 140.0..=480.0).text("Altura del hueco (px)"));
         cust.artwork.banner_height = b.banner_height;
         ui.add(egui::Slider::new(&mut b.inset, 0.0..=100.0).text("Margen del hueco en el fondo"));
-        ui.add(egui::Slider::new(&mut b.blur, 0.0..=20.0).text("Desenfoque del banner"));
         ui.add(egui::Slider::new(&mut b.dim, 0.0..=0.7).text("Atenuado del banner"));
         icons::checkbox(ui, Icon::Palette, &mut b.show_in_any_wallpaper, "Abrir el hueco sobre cualquier fondo", p.menu_accent.color());
         ui.horizontal(|ui| {
@@ -145,7 +341,13 @@ impl RomaslatorApp {
         changed
     }
 
-    fn draw_wallpaper_controls_static(ui: &mut egui::Ui, p: &Palette, wp: &mut WallpaperConfig) -> bool {
+    fn draw_wallpaper_controls_static(
+        ui: &mut egui::Ui,
+        p: &Palette,
+        wp: &mut WallpaperConfig,
+        pal: &mut Palette,
+        preset: &mut String,
+    ) -> bool {
         let mut changed = false;
         RomaslatorApp::header_card_static(ui, p, "Fondo de pantalla", "Pino mate uniforme, bosque procedural, imagen, GIF animado o HTML/CSS.");
 
@@ -182,6 +384,12 @@ impl RomaslatorApp {
                         _ => {}
                     }
                     if let Some(path) = dialog.pick_file() {
+                        if wp.kind == WallpaperKind::Image {
+                            if let Some(derived) = Palette::from_image(&path) {
+                                *preset = derived.name.clone();
+                                *pal = derived;
+                            }
+                        }
                         wp.path = Some(path);
                         changed = true;
                     }
@@ -215,6 +423,18 @@ impl RomaslatorApp {
                             wp.path = Some(path);
                             changed = true;
                         }
+                    }
+                }
+            }
+        }
+
+        if wp.kind == WallpaperKind::Image {
+            if let Some(path) = wp.path.as_deref().filter(|p| p.is_file()) {
+                if icons::button(ui, Icon::Palette, "Derivar paleta de este fondo", p.menu_accent.color()).clicked() {
+                    if let Some(derived) = Palette::from_image(path) {
+                        *preset = derived.name.clone();
+                        *pal = derived;
+                        changed = true;
                     }
                 }
             }

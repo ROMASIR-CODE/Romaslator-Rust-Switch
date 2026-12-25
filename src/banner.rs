@@ -1,4 +1,4 @@
-//! Matte-black banner strip with blurred crossfade transitions for installed games.
+//! Matte-black banner strip with crisp crossfade transitions for installed games.
 //!
 //! Banners are discovered from the loaded library (`<TITLE_ID>.jpg|png|webp` in
 //! `artwork/banner`, `artwork/hero`, the game folder or imported artwork), so a
@@ -13,8 +13,8 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::time::Instant;
 
-const BANNER_MAX_W: u32 = 1100;
-const BANNER_MAX_H: u32 = 360;
+const BANNER_MAX_W: u32 = 1920;
+const BANNER_MAX_H: u32 = 1080;
 const SCAN_INTERVAL_SECS: u64 = 2;
 
 struct Banner {
@@ -175,13 +175,22 @@ impl BannerEngine {
         }
         let inset_x = cfg.inset.clamp(0.0, 120.0);
         let inset_y = (inset_x * 0.45).clamp(6.0, 40.0);
-        let section = egui::Rect::from_min_max(
+        let inner = egui::Rect::from_min_max(
             egui::pos2(rect.left() + inset_x, rect.top() + inset_y),
             egui::pos2(rect.right() - inset_x, rect.bottom() - inset_y),
         );
-        if section.width() < 40.0 || section.height() < 40.0 {
+        if inner.width() < 40.0 || inner.height() < 40.0 {
             return;
         }
+        let aspect = self.current_aspect(ctx, cfg, adjust);
+        // Fit the cut-out to the artwork's aspect ratio so the whole banner is
+        // visible on any display instead of being centre-cropped on fullscreen.
+        let (w, h) = if inner.width() / inner.height() > aspect {
+            (inner.height() * aspect, inner.height())
+        } else {
+            (inner.width(), inner.width() / aspect)
+        };
+        let section = egui::Rect::from_center_size(inner.center(), egui::vec2(w, h));
         let painter = ctx.layer_painter(layer);
         let matte = egui::Color32::from_rgb(9, 10, 10);
         let corner = egui::CornerRadius::same(14);
@@ -266,6 +275,38 @@ impl BannerEngine {
         t * t * (3.0 - 2.0 * t)
     }
 
+    fn banner_texture(
+        &mut self,
+        ctx: &egui::Context,
+        cfg: &BannerConfig,
+        adjust: &WallpaperAdjust,
+        index: usize,
+    ) -> Option<(egui::TextureId, [u32; 2])> {
+        let banner = self.banners.get(index)?;
+        if let Some((handle, size)) = self.textures.get(&banner.path) {
+            return Some((handle.id(), *size));
+        }
+        let img = load_banner(&banner.path, cfg, adjust).ok()?;
+        let size = [img.width(), img.height()];
+        let handle = ctx.load_texture(
+            format!("romaslator_banner_{}_{}", banner.title, banner.path.display()),
+            to_color_image(&img),
+            egui::TextureOptions::LINEAR,
+        );
+        let tex = handle.id();
+        self.textures.insert(banner.path.clone(), (handle, size));
+        Some((tex, size))
+    }
+
+    fn current_aspect(&mut self, ctx: &egui::Context, cfg: &BannerConfig, adjust: &WallpaperAdjust) -> f32 {
+        if let Some((_, [w, h])) = self.banner_texture(ctx, cfg, adjust, self.current) {
+            if w > 0 && h > 0 {
+                return w as f32 / h as f32;
+            }
+        }
+        16.0 / 9.0
+    }
+
     fn draw_banner(
         &mut self,
         ctx: &egui::Context,
@@ -276,34 +317,15 @@ impl BannerEngine {
         adjust: &WallpaperAdjust,
         alpha: u8,
     ) {
-        let Some(banner) = self.banners.get(index) else { return };
-        let (tex, [tw, th]) = if let Some((handle, size)) = self.textures.get(&banner.path) {
-            (handle.id(), *size)
-        } else {
-            let Ok(img) = load_banner(&banner.path, cfg, adjust) else { return };
-            let size = [img.width(), img.height()];
-            let handle = ctx.load_texture(
-                format!("romaslator_banner_{}_{}", banner.title, banner.path.display()),
-                to_color_image(&img),
-                egui::TextureOptions::LINEAR,
-            );
-            let tex = handle.id();
-            self.textures.insert(banner.path.clone(), (handle, size));
-            (tex, size)
-        };
-        let scale = (section.width() / tw as f32).max(section.height() / th as f32);
+        let Some((tex, [tw, th])) = self.banner_texture(ctx, cfg, adjust, index) else { return };
+        let scale = (section.width() / tw as f32).min(section.height() / th as f32);
         let w = tw as f32 * scale;
         let h = th as f32 * scale;
         let target = egui::Rect::from_center_size(section.center(), egui::vec2(w, h));
-        // Crop UV to the cut-out so art never spills over the surrounding wallpaper.
-        let uv = egui::Rect::from_min_max(
-            egui::pos2((section.left() - target.left()) / w, (section.top() - target.top()) / h),
-            egui::pos2((section.right() - target.left()) / w, (section.bottom() - target.top()) / h),
-        );
         painter.image(
             tex,
-            section,
-            uv,
+            target,
+            egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)),
             egui::Color32::from_rgba_premultiplied(255, 255, 255, alpha),
         );
     }
@@ -317,7 +339,8 @@ fn load_banner(path: &PathBuf, cfg: &BannerConfig, adjust: &WallpaperAdjust) -> 
     let nh = ((h as f32 * scale).round() as u32).max(1);
     let mut out = resize(&img.to_rgba8(), nw, nh, FilterType::Lanczos3);
     let mut a = adjust.clone();
-    a.blur = (a.blur + cfg.blur.clamp(0.0, 24.0)).clamp(0.0, 24.0);
+    // Game banners stay sharp; only the wallpaper behind them may be blurred.
+    a.blur = 0.0;
     a.brightness = (a.brightness * (1.0 - cfg.dim.clamp(0.0, 0.8))).clamp(0.15, 2.0);
     adjust_image_in_place(&mut out, &a);
     // Force opaque art so the crossfade tint blends cleanly on the matte band.

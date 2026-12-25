@@ -14,8 +14,8 @@ impl RomaslatorApp {
         egui::Panel::top("romaslator_top")
             .frame(
                 egui::Frame::default()
-                    .fill(p.panel_bg.alpha(242))
-                    .stroke(egui::Stroke::new(1.0, p.border.alpha(210)))
+                    .fill(p.panel_bg.color())
+                    .stroke(egui::Stroke::new(1.0, p.border.color()))
                     .inner_margin(egui::Margin::symmetric(10, 4)),
             )
             .show(root, |ui| {
@@ -193,6 +193,7 @@ impl RomaslatorApp {
 
                 if self.show_toolbar {
                     ui.separator();
+                    egui::ScrollArea::horizontal().id_salt("romaslator_toolbar").show(ui, |ui| {
                     ui.horizontal(|ui| {
                         if icons::icon_button(ui, Icon::Add, "Añadir juegos", accent).clicked() {
                             self.add_games_dialog();
@@ -242,18 +243,29 @@ impl RomaslatorApp {
                         ui.add_sized([90.0, 20.0], egui::Slider::new(&mut self.cover_scale, 0.6..=1.8).show_value(false));
 
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            let response = ui.add(
-                                egui::TextEdit::singleline(&mut self.search)
-                                    .hint_text("Buscar juegos…")
-                                    .desired_width(200.0),
-                            );
-                            if icons::icon_only_button(ui, Icon::Close, "Limpiar búsqueda", accent, 24.0).clicked() {
+                            if !self.search.is_empty()
+                                && icons::icon_only_button(ui, Icon::Close, "Limpiar búsqueda", accent, 24.0).clicked()
+                            {
                                 self.search.clear();
                             }
+                            let response = ui.add(
+                                egui::TextEdit::singleline(&mut self.search)
+                                    .hint_text("Buscar juegos por nombre…")
+                                    .desired_width(230.0)
+                                    .frame(
+                                        egui::Frame::default()
+                                            .fill(p.panel_bg.alpha(225))
+                                            .stroke(egui::Stroke::new(1.0, p.menu_accent.alpha(180)))
+                                            .corner_radius(egui::CornerRadius::same(8))
+                                            .inner_margin(egui::Margin::symmetric(8, 3)),
+                                    ),
+                            );
+                            icons::icon(ui, Icon::Search, 15.0, p.glow.color());
                             if response.changed() && self.tab != AppTab::Library {
                                 self.tab = AppTab::Library;
                             }
                         });
+                    });
                     });
                 }
             });
@@ -262,15 +274,15 @@ impl RomaslatorApp {
     pub fn draw_sidebar(&mut self, ui: &mut egui::Ui) {
         let p = self.active_palette().clone();
         let accent = p.menu_accent.color();
-        egui::Panel::left("romaslator_sidebar")
+        let sidebar = egui::Panel::left("romaslator_sidebar")
             .resizable(true)
             .default_size(186.0)
             .min_size(150.0)
             .max_size(300.0)
             .frame(
                 egui::Frame::default()
-                    .fill(p.window_bg.alpha(226))
-                    .stroke(egui::Stroke::new(1.0, p.border.alpha(170)))
+                    .fill(p.window_bg.color())
+                    .stroke(egui::Stroke::new(1.0, p.border.color()))
                     .inner_margin(egui::Margin::symmetric(8, 6)),
             )
             .show(ui, |ui| {
@@ -378,6 +390,7 @@ impl RomaslatorApp {
                     let _ = OPTION_TABS.len();
                 });
             });
+        ui.ctx().data_mut(|d| d.insert_temp(egui::Id::NULL.with("romaslator_sidebar_width"), sidebar.response.rect.width()));
     }
 
     pub fn draw_status_bar(&mut self, root: &mut egui::Ui) {
@@ -388,8 +401,8 @@ impl RomaslatorApp {
         egui::Panel::bottom("romaslator_status")
             .frame(
                 egui::Frame::default()
-                    .fill(p.window_bg.alpha(238))
-                    .stroke(egui::Stroke::new(1.0, p.border.alpha(150)))
+                    .fill(p.window_bg.color())
+                    .stroke(egui::Stroke::new(1.0, p.border.color()))
                     .inner_margin(egui::Margin::symmetric(12, 4)),
             )
             .show(root, |ui| {

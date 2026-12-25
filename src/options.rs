@@ -304,7 +304,7 @@ pub fn catalog() -> Vec<OptionGroup> {
             i!("System", "custom_rtc_offset", "Desplazamiento del reloj", "Segundos de desplazamiento del reloj interno", Icon::Clock, -1000000000, 1000000000, 60),
             b!("System", "rng_seed_enabled", "Semilla aleatoria fija", "Reproducibilidad de generación de números aleatorios", Icon::Wrench),
             i!("System", "rng_seed", "Valor de semilla", "Semilla usada cuando está activada", Icon::Wrench, 0, 4294967295, 1),
-            i!("System", "sound_index", "Tono del sistema", "Tipo de sonido de interfaz", Icon::Audio, 0, 10, 1),
+            // System/sound_index is pinned to 0 by Romaslator: no UI tones on menu actions.
         ]),
         // --- Data%20Storage ---
         group("Almacenamiento", "Data%20Storage", Icon::Folder, true, vec![

@@ -15,6 +15,11 @@ fn tint(c: Color32, alpha: u8) -> Color32 {
     )
 }
 
+/// Opaque variant of a colour so controls never let the wallpaper bleed through.
+fn solid(c: Color32) -> Color32 {
+    Color32::from_rgb(c.r(), c.g(), c.b())
+}
+
 fn rect_outline(rect: egui::Rect, radius: CornerRadius, stroke: Stroke) -> Shape {
     Shape::rect_stroke(rect, radius, stroke, StrokeKind::Inside)
 }
@@ -408,11 +413,13 @@ pub fn pill_button(ui: &mut egui::Ui, kind: Icon, label: &str, accent: Color32, 
         tint(accent, 68)
     };
     let stroke = if hovered {
-        Stroke::new(1.0, tint(accent, 230))
+        Stroke::new(1.0, tint(accent, 255))
     } else {
-        Stroke::new(1.0, tint(accent, 105))
+        Stroke::new(1.0, tint(accent, 190))
     };
-    ui.painter().rect(rect, CornerRadius::same(17), bg, stroke, egui::StrokeKind::Inside);
+    let corner = CornerRadius::same(17);
+    ui.painter().rect_filled(rect, corner, solid(ui.visuals().panel_fill));
+    ui.painter().rect(rect, corner, bg, stroke, egui::StrokeKind::Inside);
 
     let fg = egui::Color32::from_rgb(236, 246, 236);
     let mut cursor = rect.left() + 14.0;
@@ -446,11 +453,13 @@ pub fn icon_only_button(ui: &mut egui::Ui, kind: Icon, tooltip: &str, accent: Co
     } else {
         tint(accent, 58)
     };
+    let corner = CornerRadius::same(r);
+    ui.painter().rect_filled(rect, corner, solid(ui.visuals().panel_fill));
     ui.painter().rect(
         rect,
-        CornerRadius::same(r),
+        corner,
         bg,
-        Stroke::new(1.0, tint(accent, 110)),
+        Stroke::new(1.0, tint(accent, 190)),
         egui::StrokeKind::Inside,
     );
     let pad = size * 0.24;
@@ -466,10 +475,10 @@ pub fn icon_only_button(ui: &mut egui::Ui, kind: Icon, tooltip: &str, accent: Co
 }
 
 /// Rounded 18 px card frame matching the reversed QSS `QGroupBox[card="true"]`.
-pub fn card_frame(panel_bg: Color32, border: Color32, alpha: u8) -> egui::Frame {
+pub fn card_frame(panel_bg: Color32, border: Color32, _alpha: u8) -> egui::Frame {
     egui::Frame::default()
-        .fill(tint(panel_bg, alpha))
-        .stroke(Stroke::new(1.0, tint(border, 175)))
+        .fill(solid(panel_bg))
+        .stroke(Stroke::new(1.0, tint(border, 235)))
         .corner_radius(CornerRadius::same(18))
         .inner_margin(Margin::symmetric(16, 14))
 }

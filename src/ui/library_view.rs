@@ -10,6 +10,7 @@ use std::collections::HashMap;
 impl RomaslatorApp {
     pub fn draw_library(&mut self, ui: &mut egui::Ui) {
         let p = self.active_palette().clone();
+        let ids = self.filtered_games();
         ui.horizontal(|ui| {
             ui.label(egui::RichText::new("Biblioteca").size(20.0).color(p.glow.color()).strong());
             let filter = self.library_filter.label();
@@ -24,33 +25,50 @@ impl RomaslatorApp {
                 ui.label(egui::RichText::new(format!("· {filter}")).size(12.0).color(p.muted_text.color()));
             }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                ui.label(format!("{} juegos", self.library.games.len()));
+                ui.label(
+                    egui::RichText::new(format!("{} de {} juegos", ids.len(), self.library.games.len()))
+                        .size(12.0)
+                        .color(p.muted_text.color()),
+                );
             });
+        });
+        ui.add_space(2.0);
+        ui.horizontal(|ui| {
+            icons::icon(ui, Icon::Search, 16.0, p.glow.color());
+            let avail = ui.available_width();
+            let resp = ui.add(
+                egui::TextEdit::singleline(&mut self.search)
+                    .hint_text("Buscar videojuegos por nombre o ID…")
+                    .desired_width((avail - 84.0).max(120.0))
+                    .frame(
+                        egui::Frame::default()
+                            .fill(p.panel_bg.alpha(225))
+                            .stroke(egui::Stroke::new(1.0, p.menu_accent.alpha(180)))
+                            .corner_radius(egui::CornerRadius::same(8))
+                            .inner_margin(egui::Margin::symmetric(8, 4)),
+                    ),
+            );
+            if !self.search.is_empty() && icons::icon_only_button(ui, Icon::Close, "Limpiar búsqueda", p.menu_accent.color(), 24.0).clicked() {
+                self.search.clear();
+            }
+            if resp.changed() {
+                self.mark_dirty();
+            }
         });
         ui.separator();
 
-        let ids = self.filtered_games();
         if ids.is_empty() {
             self.header_card(
                 ui,
                 "No hay juegos que coincidan",
                 "Añade archivos NSP / XCI / NRO / NCA / NUP o escanea las carpetas de juegos en la barra lateral.",
             );
-            ui.add_space(8.0);
-            self.draw_game_details(ui);
-            return;
-        }
-
-        let grid_height = (ui.available_height() - 175.0).max(180.0);
-        egui::ScrollArea::vertical()
-            .id_salt("romaslator_game_grid")
-            .max_height(grid_height)
-            .auto_shrink([false, false])
-            .show(ui, |ui| match self.library_view {
+        } else {
+            match self.library_view {
                 LibraryView::Grid => self.draw_library_grid(ui, &ids),
                 LibraryView::List => self.draw_library_list(ui, &ids),
-            });
-
+            }
+        }
         ui.separator();
         self.draw_game_details(ui);
     }
@@ -74,16 +92,16 @@ impl RomaslatorApp {
                     let inner = egui::Rect::from_min_size(rect.min + egui::vec2(2.0, 2.0), egui::vec2(card_w, cover_h + label_h));
                     let radius = egui::CornerRadius::same(self.cfg.theme.card_radius.round().clamp(0.0, 255.0) as u8);
                     let fill = if is_sel {
-                        p.selected_bg.alpha(245)
+                        p.selected_bg.color()
                     } else if self.cfg.theme.dim_inactive_cards && self.selected_game.is_some() {
-                        p.card_bg.alpha(190)
+                        p.window_bg.color()
                     } else {
-                        p.card_bg.alpha(215)
+                        p.card_bg.color()
                     };
                     let stroke = if is_sel || resp.hovered() {
                         egui::Stroke::new(2.0, p.glow.color())
                     } else {
-                        egui::Stroke::new(1.0, p.border.alpha(165))
+                        egui::Stroke::new(1.0, p.border.color())
                     };
                     ui.painter().rect_filled(inner, radius, fill);
                     ui.painter().rect_stroke(inner, radius, stroke, egui::StrokeKind::Inside);
@@ -159,8 +177,8 @@ impl RomaslatorApp {
                 egui::vec2(ui.available_width().max(320.0), row_h),
                 egui::Sense::click(),
             );
-            let fill = if is_sel { p.selected_bg.alpha(240) } else { p.card_bg.alpha(180) };
-            let stroke = if is_sel { egui::Stroke::new(1.5, p.glow.color()) } else { egui::Stroke::new(1.0, p.border.alpha(120)) };
+            let fill = if is_sel { p.selected_bg.color() } else { p.card_bg.color() };
+            let stroke = if is_sel { egui::Stroke::new(1.5, p.glow.color()) } else { egui::Stroke::new(1.0, p.border.color()) };
             ui.painter().rect_filled(rect, egui::CornerRadius::same(6), fill);
             ui.painter().rect_stroke(rect, egui::CornerRadius::same(6), stroke, egui::StrokeKind::Inside);
 

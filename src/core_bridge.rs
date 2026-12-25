@@ -277,7 +277,9 @@ pub fn apply_audio_settings(lines: &mut Vec<String>, audio: &SystemConfig) {
     set_ini_value(lines, "Audio", "volume", &volume.to_string());
     set_ini_value(lines, "Audio", "audio_muted", &audio.effective_audio_muted().to_string());
     set_ini_value(lines, "Audio", "muteWhenInBackground", &audio.mute_when_in_background.to_string());
-    set_ini_value(lines, "System", "sound_index", &audio.system_sound_index.to_string());
+    // No interface sound effects on open or button presses; game audio stays untouched.
+    let _ = audio.system_sound_index;
+    set_ini_value(lines, "System", "sound_index", "0");
 }
 
 /// Generate the core INI that merges the imported profile, Romaslator's global
@@ -395,8 +397,8 @@ pub fn write_core_config(settings: &CoreSettings) -> Result<PathBuf, String> {
     set_ini_value(&mut lines, "Renderer", "fullscreen_mode", "0");
     set_ini_value(&mut lines, "UI", "fullscreen", "false");
 
-    // Romaslator owns the final audio state: high-quality WASAPI/Cubeb output,
-    // real volume and system UI tones, never overridden by a profile or title.
+    // Romaslator owns the final audio state: high-quality WASAPI/Cubeb output
+    // and real volume, with interface sound effects disabled.
     apply_audio_settings(&mut lines, &settings.audio);
 
     if let Some(port) = settings.debug_port {
@@ -1081,6 +1083,6 @@ mod tests {
         assert_eq!(lines.iter().find(|l| l.starts_with("volume=")), Some(&"volume=85".to_owned()));
         assert_eq!(lines.iter().find(|l| l.starts_with("audio_muted=")), Some(&"audio_muted=false".to_owned()));
         assert_eq!(lines.iter().find(|l| l.starts_with("muteWhenInBackground=")), Some(&"muteWhenInBackground=false".to_owned()));
-        assert_eq!(lines.iter().find(|l| l.starts_with("sound_index=")), Some(&"sound_index=1".to_owned()));
+        assert_eq!(lines.iter().find(|l| l.starts_with("sound_index=")), Some(&"sound_index=0".to_owned()));
     }
 }

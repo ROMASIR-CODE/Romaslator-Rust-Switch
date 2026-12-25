@@ -242,7 +242,7 @@ fn default_audio_volume() -> f32 {
 }
 
 fn default_sound_index() -> u32 {
-    1
+    0
 }
 
 impl SystemConfig {
@@ -413,7 +413,7 @@ pub struct BannerConfig {
 }
 
 fn default_banner_height() -> f32 {
-    300.0
+    380.0
 }
 
 fn default_banner_inset() -> f32 {
@@ -428,7 +428,7 @@ impl Default for BannerConfig {
             crossfade_seconds: 1.6,
             banner_height: default_banner_height(),
             inset: default_banner_inset(),
-            blur: 6.0,
+            blur: 0.0,
             dim: 0.18,
             show_in_library: true,
             show_in_any_wallpaper: true,
@@ -583,6 +583,14 @@ impl AppConfig {
         };
         cfg.sanitize_paths();
         cfg.migrate_audio();
+        // Game banners are always crisp; legacy profiles had a blur value and
+        // a shorter slot that cropped wide artwork on fullscreen displays.
+        if cfg.customization.banners.blur > 0.0 && cfg.customization.banners.banner_height < 340.0 {
+            cfg.customization.banners.banner_height = default_banner_height();
+        }
+        cfg.customization.banners.blur = 0.0;
+        // Silence core UI tones (open/click sounds) without touching game audio.
+        cfg.system.system_sound_index = 0;
         cfg
     }
 
@@ -597,9 +605,7 @@ impl AppConfig {
             s.audio_volume = default_audio_volume();
             s.audio_muted = false;
             s.mute_when_in_background = false;
-            if s.system_sound_index == 0 {
-                s.system_sound_index = default_sound_index();
-            }
+            s.system_sound_index = default_sound_index();
         }
         s.audio_volume = s.audio_volume.clamp(0.0, 1.0);
         if s.audio_device.trim().is_empty() {
@@ -713,7 +719,7 @@ mod tests {
         assert!((cfg.system.audio_volume - 1.0).abs() < f32::EPSILON);
         assert!(!cfg.system.audio_muted);
         assert!(!cfg.system.mute_when_in_background);
-        assert_eq!(cfg.system.system_sound_index, 1);
+        assert_eq!(cfg.system.system_sound_index, 0);
     }
 
     #[test]

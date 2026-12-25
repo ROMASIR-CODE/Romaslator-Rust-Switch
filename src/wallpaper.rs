@@ -123,6 +123,9 @@ pub fn render_pine(w: u32, h: u32) -> RgbaImage {
 
 pub struct WallpaperEngine {
     texture: Option<egui::TextureHandle>,
+    prev_texture: Option<egui::TextureHandle>,
+    crossfade: f32,
+    transition_key: String,
     cache_key: String,
     gif_frames: Vec<RgbaImage>,
     gif_delays: Vec<u32>,
@@ -146,6 +149,9 @@ impl WallpaperEngine {
     pub fn new() -> Self {
         Self {
             texture: None,
+            prev_texture: None,
+            crossfade: 1.0,
+            transition_key: String::new(),
             cache_key: String::new(),
             gif_frames: Vec::new(),
             gif_delays: Vec::new(),
@@ -162,6 +168,10 @@ impl WallpaperEngine {
 
     pub fn error(&self) -> Option<&str> {
         self.last_error.as_deref()
+    }
+
+    pub fn is_transitioning(&self) -> bool {
+        self.prev_texture.is_some() && self.crossfade < 1.0
     }
 
     pub fn invalidate(&mut self) {
@@ -182,6 +192,13 @@ impl WallpaperEngine {
     ) {
         if cfg.kind == WallpaperKind::None {
             return;
+        }
+
+        let source_key = format!("{:?}|{:?}", cfg.kind, cfg.path);
+        if source_key != self.transition_key {
+            self.transition_key = source_key;
+            self.prev_texture = self.texture.take();
+            self.crossfade = if self.prev_texture.is_some() { 0.0 } else { 1.0 };
         }
 
         let size = ((rect.width() / 1.5).clamp(320.0, MAX_W as f32)) as u32;
@@ -313,12 +330,19 @@ impl WallpaperEngine {
                     egui::pos2(cx + span_x * 0.5, cy + span_y * 0.5),
                 )
             };
-            ctx.layer_painter(egui::LayerId::background()).image(
-                tex.id(),
-                rect,
-                uv,
-                egui::Color32::WHITE,
-            );
+            if self.prev_texture.is_some() {
+                self.crossfade = (self.crossfade + dt / 0.35).clamp(0.0, 1.0);
+            }
+            let t = self.crossfade * self.crossfade * (3.0 - 2.0 * self.crossfade);
+            let layer = ctx.layer_painter(egui::LayerId::background());
+            if let Some(prev) = &self.prev_texture {
+                if t < 1.0 {
+                    layer.image(prev.id(), rect, uv, egui::Color32::from_white_alpha(((1.0 - t) * 255.0) as u8));
+                } else {
+                    self.prev_texture = None;
+                }
+            }
+            layer.image(tex.id(), rect, uv, egui::Color32::from_white_alpha((t * 255.0) as u8));
         }
 
     }
@@ -343,9 +367,10 @@ impl WallpaperEngine {
         if cfg.kind != WallpaperKind::Banners && !self.banner_config.show_in_any_wallpaper {
             return;
         }
-        // Background layer keeps the banner behind the menu bar, options,
-        // popups and modals while still sitting above the base wallpaper.
-        let layer = egui::LayerId::new(egui::Order::Background, egui::Id::NULL.with("romaslator_banner_window"));
+        // Paint on the base background layer *before* any panel is enqueued.
+        // A separate Order::Background layer would be registered after the
+        // panel layer and egui would draw it on top of the selection buttons.
+        let layer = egui::LayerId::background();
         self.banners.paint(ctx, rect, &self.banner_config, &cfg.adjust, dt, layer);
     }
 
